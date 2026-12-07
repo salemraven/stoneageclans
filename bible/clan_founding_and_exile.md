@@ -77,7 +77,9 @@ From [Phase3/phase3.md](Phase3/phase3.md) — same exile/founder pipeline:
 | Long low morale | Leave | Same |
 | Voluntary strike-out | Leave | Exile → founder roll if slots |
 
-**Open (implement later):** morale meter, hunger integral, “clan has no food” rule, ClanBrain satellite founding.
+**Contentment (locked 2026-12-07):** per-clansman happiness drives voluntary leave before/atop famine desertion — [director_locks_2026_10.md](director_locks_2026_10.md) §14.
+
+**Open (implement later):** exact contentment inputs, hunger integral, “clan has no food” rule, ClanBrain satellite founding.
 
 ---
 

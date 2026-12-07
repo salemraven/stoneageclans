@@ -99,7 +99,7 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 1. **Derived stat formulas.** Eight cores are locked; coefficients for each derived stat are measured in play, not guessed. Fight state vs nerve bar wiring: [character_attributes.md](future%20implementations/character_attributes.md).
 2. **Tool chain.** Integrating slowly in code; recipes and durability spend not design-blocked this round (Round 7 defer, 2026-12-07).
 3. **Multiplayer details.** ~~Host quit, player cap, first map~~ → locked §6. Still open: **shared vs host-only saves** beyond host snapshot on quit.
-4. **Population-day gates.** `production_tiers.md` still lists population and food-day gates. They are retired (claim tier is the only gate), but the numbers there could still be useful for staffing and food tuning.
+4. **Population-day gates.** Retired as **hard gates**; values reused as **ClanBrain soft staffing hints** only — §14.
 5. **Rival visual.** Clan-screen stamp is locked; **world icon** for stamped rival fighters is a good direction — art and rules TBD (Round 7 hold, 2026-12-07). See §11.
 
 ## 9. Known risks
@@ -163,12 +163,11 @@ Full pipeline: [clan_founding_and_exile.md](clan_founding_and_exile.md). Term: [
 | **Player** after own flag falls: still **solo** (empty roster). Forked clans are **independent AI clans** on the shared map — not rejoining the player without a future diplomacy/herd rule. | pending |
 | **Fork genetics:** the **surviving clansman keeps his person genetics** (age, traits, future genes). The new clan is a **branch** — store **parent clan** id/name for story/UI only; no fresh random species roll (Round 8, 2026-12-07). | pending |
 
-## 14. Camp happiness & desertion (open — Round 8)
-
-Director asked whether a **happiness** bar should raise **desertion** chance when very low.
+## 14. Camp contentment & AI staffing hints (2026-12-07, Round 8–9)
 
 | Lock | Code |
 |------|------|
-| **Combat fight/flight meter** (§4) is **not** happiness — it is only for fights and standoffs in the moment. | partial |
-| **Recommended (not locked):** per-clansman **contentment** (or reuse **clan morale** on ClanBrain + personal modifiers from hunger, losses, shame) drives **voluntary leave** and stacks with **famine ladder** desertion ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Very unhappy → higher chance to become **wild caveman** → fork if slots allow. | pending |
-| **Staffing question (Round 8):** old docs tied “how many workers” to **population + food-day gates**. Those gates are **retired** (only **claim tier** gates new hut tiers). Open: whether AI should still read old numbers as **soft hints** (“camp feels crowded → send more gatherers”). Director deferred — explain in interview, decide later. | open |
+| **Combat fight/flight meter** (§4) is **not** happiness — only fights and standoffs in the moment. | partial |
+| **Per-clansman contentment** (player word: happiness): sim tick over time from hunger, losses, shame, wins, comfort at camp, etc. **Very low** = rising chance to **desert** → **wild caveman** → same exile/fork pipeline if clan slots allow ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Stacks with **famine ladder** forced desertion; does not replace it. | pending |
+| **Clan morale** on ClanBrain (shame/emboldened, raids) can nudge many men’s contentment at once; keep **personal** rolls for who actually leaves. | pending |
+| **Staffing:** retired **population / food-day gates** do **not** block buildings (claim tier only). **ClanBrain** may still read those old numbers as **soft weights** for gather vs defend vs search mix — never a hard gate (Round 9). | pending |

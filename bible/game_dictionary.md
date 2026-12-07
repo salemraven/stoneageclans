@@ -21,6 +21,7 @@ Canonical vocabulary for **Stone Age Clans**. Use these definitions in UI, desig
 | **Baby** | Child NPC before promotion; grows in the mother’s **Living Hut** context, then timer promotes to **clansman** (male). Not a clansman until promoted. |
 | **Bloodline** | Player’s lineage run: one founder species at start, **hybridization** each generation. **Permadeath** on wipe — no soft continue of the same bloodline unless design adds it. |
 | **Fork clan** | A **new clan** started by a **surviving clansman** after his old claim was destroyed (or after exile), when the world has an open **clan slot**. He keeps age/traits; genetics **branch** from the parent clan. Same pipeline as **founder** exile — “fork” stresses **split bloodlines** on the map. [clan_founding_and_exile.md](clan_founding_and_exile.md) · [director_locks_2026_10.md](director_locks_2026_10.md) §13 (**planned**). |
+| **Contentment** | Per-clansman **camp happiness** (not the combat fight/flight meter). Very low → rising **desertion** chance → wild caveman → optional **fork clan**. [director_locks_2026_10.md](director_locks_2026_10.md) §14 (**planned**). |
 
 *Legacy docs sometimes call AI male leaders “wild cavemen” when seeding new clans. **Canon (Aug 2026):** settled males have a clan; **wild caveman** = male without a claim after exile/defection — [clan_founding_and_exile.md](clan_founding_and_exile.md).*
 
