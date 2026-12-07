@@ -1,6 +1,6 @@
 # Director locks — October 2026 interview
 
-**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7** on **2026-12-07** (§13). This is design, not code. Each row says what the code does today.
+**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–8** on **2026-12-07** (§13–§14). This is design, not code. Each row says what the code does today.
 **Wins over:** `bible.md`, `raid.md`, `ai_clan_brain.md`, `economy_catalog.md`, `production_tiers.md`, `clan_founding_and_exile.md`, and `leader_hut.md` wherever they disagree with this file. Those docs now point here.
 **Does not override:** `systems/*_canon.md` locks that this file does not mention.
 **Story record details:** [story_data.md](story_data.md).
@@ -53,13 +53,12 @@ Already locked before this interview: one building per plot, no batch system, no
 
 Full build spec: [future implementations/character_attributes.md](future%20implementations/character_attributes.md). **Eight cores**, four derived stats each. **Not fully coded** — `stats.gd` still uses the old nine-stat shape.
 
-The in-fight **nerve bar** and personal **break line** are `built` ([morale_bar_flight.md](future%20implementations/morale_bar_flight.md)). Wiring them to **core Bravery** is `pending`.
+Code still has split **`agro_meter`** + **`morale_bar`** — design target is **one bipolar fight/flight meter** (Round 8, 2026-12-07). See [fight_or_flight.md](fight_or_flight.md).
 
 - **Eight cores** at birth (0–100 design scale): Strength, Intelligence, Endurance, Agility, Perception, Social, Constitution, **Bravery**. Parent average ± mutation. **Carry capacity** is derived from Strength, not a core. **Pain tolerance** is derived from Constitution, not a core.
 - **Bravery (core #8)** is disposition over a life. Derived: aggression threshold, patience, fear resistance, stress tolerance. Kills raise the core slowly; scars, lost kin, and a sticking **times picked on** tally lower it. One shove does not.
-- **Fight or flight** ([fight_or_flight.md](fight_or_flight.md)): player **Fight** = **`agro_meter` at max** + attacking + red **`!!!`**. Player **Flight** = morale below flight line + yellow **`!!`**. **`agro_meter`**, AOA, **`agro_state`**, and RTS **Agro mode** stay as **technical agro** names in code.
-- **Player-facing fight/flight** is the **in-moment meter** (rises and falls with threat, hits, orders, and fear in this fight). **Bravery** is the **eighth core** — slow over a life (kills, scars, kin loss), not one punch. Fast meter vs slow core stay separate (Round 7, 2026-12-07).
-- Fast attack ↔ flee and the **nerve bar** (0–100) are computed from Bravery + orders. **Not** a ninth core. Show under **Under pressure**, not Born with.
+- **Fight/flight meter (player):** one bar, **fight at full**, **flight at empty**. Health, Bravery, perks, and orders change **fill and drain speed** in combat. Full + attacking → red **`!!!`**; empty → yellow **`!!`** flee. **`agro_meter`**, AOA, **`agro_state`**, and RTS **Agro mode** stay as **technical** names until code merges ([fight_or_flight.md](fight_or_flight.md)).
+- **Bravery** is **not** the combat meter — it tunes how the meter behaves over a life and who volunteers for raids.
 - **Raids are joined by the bold.** Timid men stay home as defenders, hunters or builders.
 - **Clan aggression** is the average **Bravery core** of fighters, tilted by the leader. It replaces `raid_temper`.
 - Raiders break off when the party nerve breaks (§3, orders vs fear).
@@ -84,6 +83,8 @@ Full spec: [story_data.md](story_data.md). The **2026-10-31** bullets replace th
 | **Order:** story data and lineage records, then the **multiplayer foundation**, then daughters, wounds/medic and the tool chain. | n/a |
 | **Multiplayer shape: host-a-world.** One player hosts. A few friends join, each running **their own clan with their own flag** on a shared island with AI clans. | stubs only |
 | **Host quits (v1):** session **ends for everyone**. No migrate-host in v1. Optional autosave snapshot for the **host only** — not a shared cloud save (Round 7, 2026-12-07). | pending |
+| **Human player cap (v1):** **no hard cap** — sim cost grows until the host kicks someone or performance hurts (Round 8, 2026-12-07). | pending |
+| **First MP map:** **authored island only** — do not ship first multiplayer foundation on the current procedural chunk map; wait for island Phase 5 ([island_map.md](island_map.md), [environment_goal.md](environment_goal.md)). | pending |
 | **Phase promoted now:** story-data logging. Everything else on the roadmap keeps its place. | n/a |
 | **Day and night, and exhaustion:** deferred until right after lineage and daughters. | n/a |
 
@@ -97,7 +98,7 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 
 1. **Derived stat formulas.** Eight cores are locked; coefficients for each derived stat are measured in play, not guessed. Fight state vs nerve bar wiring: [character_attributes.md](future%20implementations/character_attributes.md).
 2. **Tool chain.** Integrating slowly in code; recipes and durability spend not design-blocked this round (Round 7 defer, 2026-12-07).
-3. **Multiplayer details.** ~~Host quit~~ → locked §6. Still open: **player count cap**, **shared vs host-only saves**, **island-authored map vs current procedural map** for first MP foundation.
+3. **Multiplayer details.** ~~Host quit, player cap, first map~~ → locked §6. Still open: **shared vs host-only saves** beyond host snapshot on quit.
 4. **Population-day gates.** `production_tiers.md` still lists population and food-day gates. They are retired (claim tier is the only gate), but the numbers there could still be useful for staffing and food tuning.
 5. **Rival visual.** Clan-screen stamp is locked; **world icon** for stamped rival fighters is a good direction — art and rules TBD (Round 7 hold, 2026-12-07). See §11.
 
@@ -160,3 +161,14 @@ Full pipeline: [clan_founding_and_exile.md](clan_founding_and_exile.md). Term: [
 | On **any** flag destroy (AI or **player**), living male fighters enter **exile** (not herdable `become_wild()`). **Clan slot check:** count active clans on the map vs budget; if **no slot**, survivors die/despawn per age-weighted rolls — no new fork. | pending |
 | If a **slot is open:** **at most one fork clan per extinction event** (same as one founder per wipe in founding doc). Other survivors roll die/despawn. Winning survivor promotes to leader of the new claim. | pending |
 | **Player** after own flag falls: still **solo** (empty roster). Forked clans are **independent AI clans** on the shared map — not rejoining the player without a future diplomacy/herd rule. | pending |
+| **Fork genetics:** the **surviving clansman keeps his person genetics** (age, traits, future genes). The new clan is a **branch** — store **parent clan** id/name for story/UI only; no fresh random species roll (Round 8, 2026-12-07). | pending |
+
+## 14. Camp happiness & desertion (open — Round 8)
+
+Director asked whether a **happiness** bar should raise **desertion** chance when very low.
+
+| Lock | Code |
+|------|------|
+| **Combat fight/flight meter** (§4) is **not** happiness — it is only for fights and standoffs in the moment. | partial |
+| **Recommended (not locked):** per-clansman **contentment** (or reuse **clan morale** on ClanBrain + personal modifiers from hunger, losses, shame) drives **voluntary leave** and stacks with **famine ladder** desertion ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Very unhappy → higher chance to become **wild caveman** → fork if slots allow. | pending |
+| **Staffing question (Round 8):** old docs tied “how many workers” to **population + food-day gates**. Those gates are **retired** (only **claim tier** gates new hut tiers). Open: whether AI should still read old numbers as **soft hints** (“camp feels crowded → send more gatherers”). Director deferred — explain in interview, decide later. | open |
