@@ -101,6 +101,16 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 3. **Multiplayer details.** ~~Host quit, player cap, first map~~ → locked §6. Still open: **shared vs host-only saves** beyond host snapshot on quit.
 4. **Population-day gates.** Retired as **hard gates**; values reused as **ClanBrain soft staffing hints** only — §14.
 5. **Rival visual.** Clan-screen stamp is locked; **world icon** for stamped rival fighters is a good direction — art and rules TBD (Round 7 hold, 2026-12-07). See §11.
+6. **Party UI hub** → locked §15 (raid goals, standoff choices, formations). Round 10 grill still open on MP friend saves, Land AI rites, contentment UI, solo standoff UX.
+
+## 15. Party UI hub (2026-12-07, Round 10)
+
+Full spec: [party_ui.md](party_ui.md). Not built.
+
+| Lock | Code |
+|------|------|
+| **Party UI** is the **single player home** for war-band choices: horn → party type (**Follow / Raid / Hunt**), **formations and stances**, **raid goals** (four verbs), **first-contact standoff** actions when leading fighters, and **Break**. | pending |
+| Raid verbs and standoff are **not** primary right-click claim menus — claim menu stays stash/build/info. | pending |
 
 ## 9. Known risks
 

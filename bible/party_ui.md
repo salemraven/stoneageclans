@@ -1,6 +1,6 @@
 # Party UI
 
-**Status:** Not built. Locked November 2026. **Do the formation fixes below before building the circle.**
+**Status:** Not built. Locked November 2026; **hub scope** locked director grill **2026-12-07 (Round 10)**. **Do the formation fixes below before building the circle.**
 
 **Today’s game** still uses `CombatHUD` (**PEACE / AGRO / HUNT** + stance row), **H** rally ~**1500 px**, and **H in HUNT = abort hunt**. See [rts.md](rts.md). That bar stays until the fixes are in and this menu is built.
 
