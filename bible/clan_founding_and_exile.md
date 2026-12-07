@@ -7,11 +7,13 @@
 
 ---
 
-## 0. Player flag wipe (locked 2026-10-13)
+## 0. Player flag wipe (locked 2026-10-13, fork clan 2026-12-07)
 
-If the **player's** flag falls and the player is still alive, the player **keeps playing but loses all clansmen** (a solo restart). This is the player rule and it overrides §3.1 for the player. The rest of this file (exile, founder roll, slots) still describes **AI clans**.
+If the **player's** flag falls and the player is still alive, the player **keeps playing as a solo restart** — no clansmen on the player's roster. Former fighters use the **same exile pipeline as AI clans** (§3–§6): survival rolls, **clan slot check**, and **at most one fork clan per wipe** if a slot is open. Those fork clans are **independent** on the map; they do not automatically rejoin the player.
 
-**Open:** whether the player's lost clansmen die or scatter as wild exiles, and whether AI clans keep the exile and founder rule as written. See [director_locks_2026_10.md](director_locks_2026_10.md) §8. Famine deserters (men who leave a starving clan) follow the pipeline below and can found clans later.
+**Fork clan** = founder path when a **clansman from an established clan** starts a **new clan** with its own genetics branch. See [director_locks_2026_10.md](director_locks_2026_10.md) §13 and [game_dictionary.md](game_dictionary.md).
+
+Famine deserters (men who leave a starving clan) follow the pipeline below and can fork/found later when slots allow.
 
 ---
 

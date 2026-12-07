@@ -1,6 +1,6 @@
 # Director locks — October 2026 interview
 
-**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)). This is design, not code. Each row says what the code does today.
+**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7** on **2026-12-07** (§13). This is design, not code. Each row says what the code does today.
 **Wins over:** `bible.md`, `raid.md`, `ai_clan_brain.md`, `economy_catalog.md`, `production_tiers.md`, `clan_founding_and_exile.md`, and `leader_hut.md` wherever they disagree with this file. Those docs now point here.
 **Does not override:** `systems/*_canon.md` locks that this file does not mention.
 **Story record details:** [story_data.md](story_data.md).
@@ -43,7 +43,7 @@ Already locked before this interview: one building per plot, no batch system, no
 | **No blunt size skip.** A camp is not safe just because it has more men, and it is not a target just because it has fewer. **Refined 2026-11-04:** the brain marches only when the odds look good. Opportunity, distance, and whether they can win weigh more than a feud. A rival can tip a close call. A rival cannot send them on a suicide march. The old `outnumbered` skip is still the wrong rule. See §11. | pending. Code still skips any larger camp (`outnumbered`). |
 | **How often a clan raids depends on its aggression.** Some clans never raid. See §4. | partial (`raid_temper` is a stub stuck at 0) |
 | **No protection for new camps.** A fresh camp can be raided. | built (nothing prevents it) |
-| **Flag wiped, player survives:** you keep playing, but **all your clansmen are lost**. It is a solo restart. | pending |
+| **Flag wiped, player survives:** you keep playing as a **solo restart** (no clansmen on your roster). Former fighters use the **exile → fork-clan** pipeline (§13): slot check on the map, survival rolls; **at most one fork clan per wipe event** if a slot is open. They are no longer yours. | pending |
 | **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. | pending |
 | **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). | pending |
 | **Mammoth:** dangerous big prey that fights back and never hunts people. High reward. Taming is deferred. | partial |
@@ -58,6 +58,7 @@ The in-fight **nerve bar** and personal **break line** are `built` ([morale_bar_
 - **Eight cores** at birth (0–100 design scale): Strength, Intelligence, Endurance, Agility, Perception, Social, Constitution, **Bravery**. Parent average ± mutation. **Carry capacity** is derived from Strength, not a core. **Pain tolerance** is derived from Constitution, not a core.
 - **Bravery (core #8)** is disposition over a life. Derived: aggression threshold, patience, fear resistance, stress tolerance. Kills raise the core slowly; scars, lost kin, and a sticking **times picked on** tally lower it. One shove does not.
 - **Fight or flight** ([fight_or_flight.md](fight_or_flight.md)): player **Fight** = **`agro_meter` at max** + attacking + red **`!!!`**. Player **Flight** = morale below flight line + yellow **`!!`**. **`agro_meter`**, AOA, **`agro_state`**, and RTS **Agro mode** stay as **technical agro** names in code.
+- **Player-facing fight/flight** is the **in-moment meter** (rises and falls with threat, hits, orders, and fear in this fight). **Bravery** is the **eighth core** — slow over a life (kills, scars, kin loss), not one punch. Fast meter vs slow core stay separate (Round 7, 2026-12-07).
 - Fast attack ↔ flee and the **nerve bar** (0–100) are computed from Bravery + orders. **Not** a ninth core. Show under **Under pressure**, not Born with.
 - **Raids are joined by the bold.** Timid men stay home as defenders, hunters or builders.
 - **Clan aggression** is the average **Bravery core** of fighters, tilted by the leader. It replaces `raid_temper`.
@@ -81,7 +82,8 @@ Full spec: [story_data.md](story_data.md). The **2026-10-31** bullets replace th
 | Lock | Code |
 |------|------|
 | **Order:** story data and lineage records, then the **multiplayer foundation**, then daughters, wounds/medic and the tool chain. | n/a |
-| **Multiplayer shape: host-a-world.** One player hosts. A few friends join, each running **their own clan with their own flag** on a shared island with AI clans. It stops when the host quits. | stubs only |
+| **Multiplayer shape: host-a-world.** One player hosts. A few friends join, each running **their own clan with their own flag** on a shared island with AI clans. | stubs only |
+| **Host quits (v1):** session **ends for everyone**. No migrate-host in v1. Optional autosave snapshot for the **host only** — not a shared cloud save (Round 7, 2026-12-07). | pending |
 | **Phase promoted now:** story-data logging. Everything else on the roadmap keeps its place. | n/a |
 | **Day and night, and exhaustion:** deferred until right after lineage and daughters. | n/a |
 
@@ -94,10 +96,10 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 ## 8. Open items
 
 1. **Derived stat formulas.** Eight cores are locked; coefficients for each derived stat are measured in play, not guessed. Fight state vs nerve bar wiring: [character_attributes.md](future%20implementations/character_attributes.md).
-2. **Flag wipe and AI clans.** The new rule is for the player. `clan_founding_and_exile.md` still says AI survivors become exiles, and one may found a new clan. Recommended: keep that for AI clans, and decide whether the player's lost clansmen die or scatter as wild exiles.
-3. **Tool chain.** The knapping and hafting huts, tar and bows need recipes. Durability is not spent anywhere yet.
-4. **Multiplayer details.** What happens to the clans when the host leaves, how many players, whether saves are shared, and whether the foundation waits for the authored island (roadmap Phase 5) or starts on the current map.
-5. **Population-day gates.** `production_tiers.md` still lists population and food-day gates. They are retired (claim tier is the only gate), but the numbers there could still be useful for staffing and food tuning.
+2. **Tool chain.** Integrating slowly in code; recipes and durability spend not design-blocked this round (Round 7 defer, 2026-12-07).
+3. **Multiplayer details.** ~~Host quit~~ → locked §6. Still open: **player count cap**, **shared vs host-only saves**, **island-authored map vs current procedural map** for first MP foundation.
+4. **Population-day gates.** `production_tiers.md` still lists population and food-day gates. They are retired (claim tier is the only gate), but the numbers there could still be useful for staffing and food tuning.
+5. **Rival visual.** Clan-screen stamp is locked; **world icon** for stamped rival fighters is a good direction — art and rules TBD (Round 7 hold, 2026-12-07). See §11.
 
 ## 9. Known risks
 
@@ -137,7 +139,7 @@ The rival is a clan. This is the nemesis idea without a man who levels up or ret
 - When a blood is answered, the loser shows shame and the winner shows emboldened, on the clan screen. Shame may push clan morale under 30, which already stops a raid. The size of that drop is not chosen. The 60-second gap stays.
 - A kill does not change high seats. The killer keeps one fact: the rival clan, and the victim’s name. A newer rival kill replaces it. Player-clan killers also get that fact as a life beat.
 - The player clan stores the same lines and does not raid by itself.
-- Whether the stamped rival’s men wear the angry face is still open.
+- **Rival look in the world:** not locked. Director likes a **small icon** (not necessarily angry face on all fighters). Clan screen stays the source of truth for the stamped rival.
 
 ## 12. Perks and clan traits (2026-11-04)
 
@@ -147,3 +149,14 @@ Full tables: [traits.md](traits.md). Build with [future implementations/characte
 - At most **6** perks per person. **Clan trait** when **≥40%** weighted clansmen share a perk (threshold measured in play). Clan applies that bonus **once**, cap **+25%**.
 - **Clan cores** = average of clansmen **eight cores** (seats weighted). **Not** a second list of raid personality floats when perks ship.
 - Emergent labels (Bold, Timid, …) are UI-only from averages, not perks.
+
+## 13. Fork clan & flag wipe survivors (2026-12-07, Round 7)
+
+Full pipeline: [clan_founding_and_exile.md](clan_founding_and_exile.md). Term: [game_dictionary.md](game_dictionary.md) **Fork clan**.
+
+| Lock | Code |
+|------|------|
+| **Fork clan** = a **clansman from an established clan** who survives exile and **founds a new clan** on the map. New clan name, new **genetics line** (branched from parent clan when genetics ships). Same sim idea as founder exile, but the word stresses **branch bloodlines**, not only seeded world spawns. | pending |
+| On **any** flag destroy (AI or **player**), living male fighters enter **exile** (not herdable `become_wild()`). **Clan slot check:** count active clans on the map vs budget; if **no slot**, survivors die/despawn per age-weighted rolls — no new fork. | pending |
+| If a **slot is open:** **at most one fork clan per extinction event** (same as one founder per wipe in founding doc). Other survivors roll die/despawn. Winning survivor promotes to leader of the new claim. | pending |
+| **Player** after own flag falls: still **solo** (empty roster). Forked clans are **independent AI clans** on the shared map — not rejoining the player without a future diplomacy/herd rule. | pending |
