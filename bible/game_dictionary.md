@@ -97,9 +97,9 @@ Canon glossary: [fight_or_flight.md](fight_or_flight.md).
 
 | Term | Definition |
 |------|------------|
-| **Fight or flight** | Combat decision system: **Bravery**, perks, **`agro_meter`**, **morale bar**, standoff, orders. |
-| **Fight** | Player word: **`agro_meter` at max**, attacking, **red `!!!`**. |
-| **Flight** | Player word: morale below flight line, **yellow `!!`**, flee / break. |
+| **Fight or flight** | Combat: one **meter** — **fight at full**, **flight at empty**; Bravery, health, perks tune fill/drain. Standoff + orders. [fight_or_flight.md](fight_or_flight.md). Code may still use **`agro_meter`** + morale until merged. |
+| **Fight** | Player word: meter **full** and attacking, **red `!!!`**. |
+| **Flight** | Player word: meter **empty**, **yellow `!!`**, flee / break. |
 | **AOP** | **Area of Perception** — how far an NPC **senses** others (design); implemented by **`PerceptionArea`**. |
 | **AOA** | **Area of Agro** — inner zone inside AOP; hostiles here pump **`agro_meter`**. |
 | **PerceptionArea** | **Area2D** on NPC implementing AOP: tracks bodies, feeds AOA, combat targeting, herd detection, proximity events. |

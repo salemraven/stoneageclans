@@ -1,6 +1,6 @@
 # Director locks — October 2026 interview
 
-**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–8** on **2026-12-07** (§13–§14). This is design, not code. Each row says what the code does today.
+**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–9** on **2026-12-07** (§13–§14). This is design, not code. Each row says what the code does today.
 **Wins over:** `bible.md`, `raid.md`, `ai_clan_brain.md`, `economy_catalog.md`, `production_tiers.md`, `clan_founding_and_exile.md`, and `leader_hut.md` wherever they disagree with this file. Those docs now point here.
 **Does not override:** `systems/*_canon.md` locks that this file does not mention.
 **Story record details:** [story_data.md](story_data.md).
