@@ -33,6 +33,7 @@ const AbstractGatherScript = preload("res://scripts/systems/abstract_gather.gd")
 const DormantCampProgressScript = preload("res://scripts/systems/dormant_camp_progress.gd")
 const ClanFoodBufferScript = preload("res://scripts/systems/clan_food_buffer.gd")
 const RaidMotivePickerScript = preload("res://scripts/ai/raid_motive_picker.gd")
+const ClanFeudScript = preload("res://scripts/ai/clan_feud.gd")
 const HuntStyleScript = preload("res://scripts/ai/hunt_style.gd")
 const WeaponUseScript = preload("res://scripts/combat/weapon_use.gd")
 const ThrowHitResolverScript = preload("res://scripts/combat/throw_hit_resolver.gd")
@@ -791,20 +792,40 @@ func _try_begin_record_raid() -> void:
 		var food := 0
 		if claim.get("inventory"):
 			food = _count_claim_food(claim.inventory)
+		var odds_bits: Dictionary = _enemy_claim_odds_flags(claim)
+		var clan_label: String = str(claim.get("clan_name"))
 		neighbors.append({
 			"claim": claim,
+			"clan": clan_label,
 			"their_fighters": their,
+			"their_away": int(odds_bits.get("their_away", 0)),
+			"their_morale": float(odds_bits.get("their_morale", 50.0)),
+			"shamed": bool(odds_bits.get("shamed", false)),
 			"has_food": food > 0,
 			"distance": territory.global_position.distance_to(claim.global_position) if territory is Node2D else 0.0,
-			"name": str(claim.get("clan_name")),
+			"name": clan_label,
 		})
+	var living_home: int = _record_home_fighters()
+	var guard_home: int = mini(2, living_home)
+	_refresh_stamped_rival()
+	_refresh_raid_aggression_from_bravery()
+	var sendable_home: int = mini(
+		maxi(0, living_home - guard_home),
+		_count_raid_volunteers_free()
+	)
 	var picked: Dictionary = RaidMotivePickerScript.pick({
-		"living_fighters": _record_home_fighters(),
+		"living_fighters": living_home,
+		"sendable": sendable_home,
 		"cooldown_ok": true,
 		"hunting": false,
 		"neighbors": neighbors,
 		"food_days": float(clan_metrics.get("food_days_buffer", 0.0)),
 		"morale": float(clan_metrics.get("morale", 50.0)),
+		"temper": raid_temper,
+		"tune": _raid_tune_snapshot(),
+		"feud_lines": _feud_lines.duplicate(true),
+		"stamped_rival": _stamped_rival,
+		"wrongs": ClanFeudScript.wrongs_from_lines(_feud_lines),
 	})
 	if not bool(picked.get("ok", false)):
 		return
@@ -3345,10 +3366,15 @@ var raid_intent: Dictionary = {
 }
 var _last_raid_time: float = -RAID_COOLDOWN  # Allow immediate first raid
 var _raid_pressure: float = 0.0  # Legacy debug scalar; motive picker replaces score.
-## -1 peaceful … +1 warlike; traits write later.
+## -1 peaceful … +1 warlike. Derived from fighter Bravery (locks §4); not a hand-tuned stub.
 var raid_temper: float = 0.0
+var _raid_bravery_log_sig: String = ""
 var _raid_tuning_override: Dictionary = {}
+## Legacy wrongs list (kept in sync for logs / soft migrate). Pressure lives on feud lines.
 var _raid_wrongs: Array = []  # {enemy, kind, at, stole_goal?}
+## One feud line per neighbor clan (locks §11 / clan_feud.md).
+var _feud_lines: Dictionary = {}
+var _stamped_rival: String = ""
 var _last_raid_quiet_at: float = 0.0
 
 ## Tribe raid memory (0–100). Not recomputed from living fighters; moves on raid events only.
@@ -3412,7 +3438,10 @@ var _loot_yield_seen: int = -1
 var _loot_yield_changed_at: float = 0.0
 
 func _evaluate_raid_opportunity() -> void:
-	if DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")):
+	if DebugConfig and (
+		bool(DebugConfig.get("enable_raid_capture_proof"))
+		or bool(DebugConfig.get("enable_raid_blood_proof"))
+	):
 		return
 	if not _record_party.is_empty():
 		return
@@ -3444,13 +3473,20 @@ func _evaluate_raid_opportunity() -> void:
 		_log_raid_decision_skip("short_handed", "living=%d need=%d" % [living_fighters, MIN_RAID_PARTY_SIZE + 1])
 		return
 
+	_refresh_raid_aggression_from_bravery()
 	var defender_quota: int = get_defender_quota()
 	var available_for_raid: int = living_fighters - defender_quota
+	var volunteer_free: int = _count_raid_volunteers_free()
+	available_for_raid = mini(available_for_raid, volunteer_free)
 	if available_for_raid < MIN_RAID_PARTY_SIZE:
-		_log_raid_decision_skip("short_handed", "free=%d need=%d" % [available_for_raid, MIN_RAID_PARTY_SIZE])
+		_log_raid_decision_skip(
+			"short_handed",
+			"free=%d volunteers=%d need=%d" % [living_fighters - defender_quota, volunteer_free, MIN_RAID_PARTY_SIZE]
+		)
 		return
 
 	var pick_ctx: Dictionary = _build_raid_pick_context(current_time)
+	_log_raid_odds_for_neighbors(pick_ctx)
 	var picked: Dictionary = RaidMotivePickerScript.pick(pick_ctx)
 	if not picked.get("ok", false):
 		var skip: String = str(picked.get("skip", "no_motive"))
@@ -3496,7 +3532,70 @@ func _raid_tune_snapshot() -> Dictionary:
 	return snap
 
 
+func _refresh_raid_aggression_from_bravery() -> void:
+	## Clan aggression = mean fighter Bravery, tilted by leader (locks §4).
+	var tune: Dictionary = _raid_tune_snapshot()
+	var values: Array = []
+	var bold_n: int = 0
+	var timid_n: int = 0
+	var leader_b: float = -1.0
+	var owner: Node = null
+	if territory and territory.get("owner_npc") != null and is_instance_valid(territory.get("owner_npc")):
+		owner = territory.get("owner_npc")
+	for n in cavemen:
+		if not is_instance_valid(n):
+			continue
+		var nt: String = str(n.get("npc_type")) if n.get("npc_type") != null else ""
+		if nt != "caveman" and nt != "clansman":
+			continue
+		if n.has_method("is_dead") and n.is_dead():
+			continue
+		var b: float = WeaponUseScript.bravery_of(n)
+		values.append(b)
+		if RaidMotivePickerScript.is_raid_bold(b, tune):
+			bold_n += 1
+		elif RaidMotivePickerScript.is_raid_timid(b, tune):
+			timid_n += 1
+		if owner != null and n == owner:
+			leader_b = b
+	raid_temper = RaidMotivePickerScript.aggression_from_braveries(values, leader_b, tune)
+	var sendable_n: int = RaidMotivePickerScript.count_raid_volunteers(values, tune)
+	var sig: String = "%.2f|%d|%d|%d" % [raid_temper, bold_n, timid_n, sendable_n]
+	if sig == _raid_bravery_log_sig:
+		return
+	_raid_bravery_log_sig = sig
+	var line: String = "RAID_BRAVERY clan=%s aggression=%.2f bold=%d timid=%d volunteers=%d" % [
+		clan_name, raid_temper, bold_n, timid_n, sendable_n
+	]
+	print(line)
+	_notify_main_blood_proof(line)
+
+
+func _count_raid_volunteers_free() -> int:
+	## Free fighters who are not timid (mid + bold may march).
+	var tune: Dictionary = _raid_tune_snapshot()
+	var n: int = 0
+	for c in cavemen:
+		if not is_instance_valid(c):
+			continue
+		var nt: String = str(c.get("npc_type")) if c.get("npc_type") != null else ""
+		if nt != "caveman" and nt != "clansman":
+			continue
+		if c.has_method("is_dead") and c.is_dead():
+			continue
+		if territory and c in territory.assigned_defenders:
+			continue
+		var b: float = WeaponUseScript.bravery_of(c)
+		if RaidMotivePickerScript.is_raid_volunteer(b, tune):
+			n += 1
+	return n
+
+
 func _build_raid_pick_context(now: float) -> Dictionary:
+	_refresh_raid_aggression_from_bravery()
+	var living: int = _living_clan_fighters()
+	var defender_quota: int = get_defender_quota()
+	var sendable: int = mini(maxi(0, living - defender_quota), _count_raid_volunteers_free())
 	var rows: Array = []
 	if territory:
 		for enemy_claim in get_neighbor_claims():
@@ -3505,23 +3604,32 @@ func _build_raid_pick_context(now: float) -> Dictionary:
 			var enemy_clan: String = str(enemy_claim.get("clan_name")) if enemy_claim.get("clan_name") != null else ""
 			var dist: float = territory.global_position.distance_to(enemy_claim.global_position)
 			var prizes: Dictionary = _enemy_claim_prize_flags(enemy_claim)
+			var odds_bits: Dictionary = _enemy_claim_odds_flags(enemy_claim)
 			rows.append({
 				"claim": enemy_claim,
 				"clan": enemy_clan,
 				"distance": dist,
 				"their_fighters": _count_enemy_fighters(enemy_claim),
+				"their_away": int(odds_bits.get("their_away", 0)),
+				"their_morale": float(odds_bits.get("their_morale", 50.0)),
+				"shamed": bool(odds_bits.get("shamed", false)),
 				"has_food": bool(prizes.get("has_food", false)),
 				"has_woman": bool(prizes.get("has_woman", false)),
 				"has_animal": bool(prizes.get("has_animal", false)),
 				"need": prizes,
 			})
+	_refresh_stamped_rival()
+	_sync_theft_open_from_prizes(rows)
 	return {
-		"living_fighters": _living_clan_fighters(),
+		"living_fighters": living,
+		"sendable": sendable,
 		"food_days": float(clan_metrics.get("food_days_buffer", 0.0)),
 		"morale": clan_morale,
 		"temper": raid_temper,
 		"neighbors": rows,
-		"wrongs": _raid_wrongs,
+		"wrongs": ClanFeudScript.wrongs_from_lines(_feud_lines),
+		"feud_lines": _feud_lines.duplicate(true),
+		"stamped_rival": _stamped_rival,
 		"last_quiet_at": _last_raid_quiet_at,
 		"now": now,
 		"tune": _raid_tune_snapshot(),
@@ -3532,6 +3640,31 @@ func _build_raid_pick_context(now: float) -> Dictionary:
 		"cooldown_ok": true,
 		"trade_blocked": false,
 	}
+
+
+## Neighbor facts for the odds gate (morale / away / shame). Shame buff is not built yet;
+## low clan morale still counts as a soft opportunity / lower expected meet.
+func _enemy_claim_odds_flags(enemy_claim: Node) -> Dictionary:
+	var out := {"their_away": 0, "their_morale": 50.0, "shamed": false}
+	if enemy_claim == null:
+		return out
+	var brain = enemy_claim.get("clan_brain") if enemy_claim.get("clan_brain") != null else null
+	if brain == null:
+		return out
+	if brain.get("clan_morale") != null:
+		out["their_morale"] = float(brain.get("clan_morale"))
+	var low_morale: float = float(_raid_tune("raid_odds_low_morale"))
+	if float(out["their_morale"]) < low_morale:
+		out["shamed"] = true
+	var away: int = 0
+	if brain.get("_record_party") is Dictionary:
+		var party: Dictionary = brain.get("_record_party")
+		if not party.is_empty() and str(party.get("phase", "")) != "done":
+			var ids: Variant = party.get("member_ids", [])
+			if ids is Array:
+				away = ids.size()
+	out["their_away"] = away
+	return out
 
 
 func _compute_our_raid_need() -> String:
@@ -3637,13 +3770,117 @@ func record_raid_wrong(enemy_clan: String, kind: String, extra: Dictionary = {})
 	for k in extra:
 		entry[k] = extra[k]
 	_raid_wrongs.append(entry)
-	print("RAID_WRONG clan=%s enemy=%s kind=%s" % [clan_name, enemy_clan, kind])
-	_notify_main_capture_proof("RAID_WRONG clan=%s enemy=%s kind=%s" % [clan_name, enemy_clan, kind])
+	if kind == RaidMotivePickerScript.KIND_KILLED:
+		_feud_lines = ClanFeudScript.open_blood(_feud_lines, enemy_clan, now)
+	elif kind == RaidMotivePickerScript.KIND_STOLE:
+		var stole_goal: String = str(extra.get("stole_goal", extra.get("goal", RaidMotivePickerScript.GOAL_TAKE_WOMEN)))
+		_feud_lines = ClanFeudScript.open_theft(_feud_lines, enemy_clan, now, stole_goal)
+	_refresh_stamped_rival()
+	var wrong_line: String = "RAID_WRONG clan=%s enemy=%s kind=%s" % [clan_name, enemy_clan, kind]
+	print(wrong_line)
+	_notify_main_capture_proof(wrong_line)
+	_notify_main_blood_proof(wrong_line)
 	var tree = territory.get_tree() if territory else null
 	if tree:
 		var pi = tree.root.get_node_or_null("PlaytestInstrumentor")
 		if pi and pi.is_enabled() and pi.has_method("raid_wrong"):
 			pi.raid_wrong(clan_name, enemy_clan, kind)
+
+
+func _refresh_stamped_rival() -> void:
+	var prev: String = _stamped_rival
+	_stamped_rival = ClanFeudScript.stamped_rival(_feud_lines)
+	if _stamped_rival != prev and _stamped_rival != "":
+		var stamp_line: String = "FEUD_STAMP clan=%s rival=%s score=%d" % [
+			clan_name,
+			_stamped_rival,
+			ClanFeudScript.score(ClanFeudScript.get_line(_feud_lines, _stamped_rival)),
+		]
+		print(stamp_line)
+		_notify_main_blood_proof(stamp_line)
+
+
+func get_stamped_rival() -> String:
+	_refresh_stamped_rival()
+	return _stamped_rival
+
+
+func get_feud_lines() -> Dictionary:
+	return _feud_lines.duplicate(true)
+
+
+## Theft clears when they no longer hold the matching prize (raid.md).
+func _sync_theft_open_from_prizes(neighbor_rows: Array) -> void:
+	for clan_key in ClanFeudScript.open_theft_clans(_feud_lines):
+		var clan: String = str(clan_key)
+		var line: Dictionary = ClanFeudScript.get_line(_feud_lines, clan)
+		var goal: String = str(line.get("theft_goal", RaidMotivePickerScript.GOAL_TAKE_WOMEN))
+		var row: Dictionary = {}
+		for n in neighbor_rows:
+			if n is Dictionary and str(n.get("clan", "")) == clan:
+				row = n
+				break
+		if row.is_empty():
+			continue
+		var still_holds: bool = false
+		match goal:
+			RaidMotivePickerScript.GOAL_TAKE_ANIMALS:
+				still_holds = bool(row.get("has_animal", false))
+			_:
+				still_holds = bool(row.get("has_woman", false))
+		if not still_holds:
+			_feud_lines = ClanFeudScript.clear_theft(_feud_lines, clan)
+			print("FEUD_THEFT_CLEAR clan=%s enemy=%s why=no_prize" % [clan_name, clan])
+	_refresh_stamped_rival()
+
+
+## Both brains write the same fight; answer oldest blood on our kill of them.
+func record_feud_fighter_death(
+	other_clan: String,
+	victim_name: String,
+	killer_name: String,
+	we_killed_them: bool
+) -> void:
+	if other_clan == "" or other_clan == clan_name:
+		return
+	var now: float = Time.get_ticks_msec() / 1000.0
+	_feud_lines = ClanFeudScript.record_death_pair(
+		_feud_lines, other_clan, victim_name, killer_name, now, we_killed_them
+	)
+	if we_killed_them:
+		var answered: Dictionary = ClanFeudScript.answer_oldest_blood(_feud_lines)
+		_feud_lines = answered.get("lines", _feud_lines)
+		if bool(answered.get("answered", false)):
+			_apply_blood_answered(str(answered.get("clan", "")), true)
+	else:
+		_feud_lines = ClanFeudScript.open_blood(_feud_lines, other_clan, now)
+	_refresh_stamped_rival()
+
+
+func _apply_blood_answered(answered_enemy: String, we_are_winner: bool) -> void:
+	var shame: float = float(_raid_tune("raid_feud_shame_morale"))
+	var embolden: float = float(_raid_tune("raid_feud_embolden_morale"))
+	if we_are_winner:
+		_apply_clan_morale_delta(embolden, "emboldened")
+		var win_line: String = "FEUD_ANSWER clan=%s enemy=%s role=winner" % [clan_name, answered_enemy]
+		print(win_line)
+		_notify_main_blood_proof(win_line)
+		## Shame the answered enemy clan if their brain is alive.
+		var tree = territory.get_tree() if territory else null
+		if tree and answered_enemy != "":
+			var enemy_brain: ClanBrain = _brain_for_clan_name(answered_enemy, tree)
+			if enemy_brain:
+				enemy_brain._apply_clan_morale_delta(shame, "shame")
+				var lose_line: String = "FEUD_ANSWER clan=%s enemy=%s role=loser" % [answered_enemy, clan_name]
+				print(lose_line)
+				_notify_main_blood_proof(lose_line)
+				if enemy_brain.has_method("_notify_main_blood_proof"):
+					enemy_brain._notify_main_blood_proof(lose_line)
+	else:
+		_apply_clan_morale_delta(shame, "shame")
+		var lose_self: String = "FEUD_ANSWER clan=%s enemy=%s role=loser" % [clan_name, answered_enemy]
+		print(lose_self)
+		_notify_main_blood_proof(lose_self)
 
 
 func _touch_raid_quiet() -> void:
@@ -3663,6 +3900,25 @@ func _living_clan_fighters() -> int:
 	return n
 
 
+func _count_living_fighters_in_tree() -> int:
+	if territory == null or not territory.get_tree():
+		return 0
+	var n: int = 0
+	for npc in territory.get_tree().get_nodes_in_group("npcs"):
+		if not is_instance_valid(npc):
+			continue
+		var nc: String = str(npc.get("clan_name")) if npc.get("clan_name") != null else ""
+		if nc.to_lower() != clan_name.to_lower():
+			continue
+		var tp: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
+		if tp != "caveman" and tp != "clansman":
+			continue
+		if npc.has_method("is_dead") and npc.is_dead():
+			continue
+		n += 1
+	return n
+
+
 func _nearest_neighbor_distance() -> float:
 	var nearest: float = INF
 	if territory == null:
@@ -3677,31 +3933,39 @@ func _nearest_neighbor_distance() -> float:
 
 
 func _find_weak_enemy() -> Node:
-	"""Pick a raid target from the closest known neighbors. A larger clan is not a target. Distance prefers the nearer one."""
+	"""Legacy helper. Live starts use RaidMotivePicker odds gate; no blunt size skip here."""
 	var best_target: Node = null
 	var best_score: float = -INF
 	var our_strength: int = _living_clan_fighters()
 	if our_strength <= 0 or territory == null:
 		return null
 
-	var eligible: Array = []
-	var nearest: float = INF
+	var sendable: int = maxi(0, our_strength - get_defender_quota())
+	var ctx: Dictionary = {
+		"living_fighters": our_strength,
+		"sendable": sendable,
+	}
+	var tune: Dictionary = _raid_tune_snapshot()
 	for enemy_claim in nearby_enemy_claims:
 		if not is_instance_valid(enemy_claim):
 			continue
-		var enemy_strength: int = _count_enemy_fighters(enemy_claim)
-		if enemy_strength > our_strength:
+		var enemy_clan: String = str(enemy_claim.get("clan_name")) if enemy_claim.get("clan_name") != null else ""
+		var odds_bits: Dictionary = _enemy_claim_odds_flags(enemy_claim)
+		var row: Dictionary = {
+			"claim": enemy_claim,
+			"clan": enemy_clan,
+			"distance": territory.global_position.distance_to(enemy_claim.global_position),
+			"their_fighters": _count_enemy_fighters(enemy_claim),
+			"their_away": int(odds_bits.get("their_away", 0)),
+			"their_morale": float(odds_bits.get("their_morale", 50.0)),
+			"shamed": bool(odds_bits.get("shamed", false)),
+		}
+		var feud_tip: bool = ClanFeudScript.neighbor_has_open_wrong(_feud_lines, enemy_clan) \
+			or enemy_clan == _stamped_rival
+		var gate: Dictionary = RaidMotivePickerScript.evaluate_odds_gate(ctx, row, tune, feud_tip)
+		if not bool(gate.get("ok", false)):
 			continue
-		var distance: float = territory.global_position.distance_to(enemy_claim.global_position)
-		eligible.append(enemy_claim)
-		nearest = minf(nearest, distance)
-	nearest = maxf(nearest, 1.0)
-	for enemy_claim in eligible:
-		var distance: float = territory.global_position.distance_to(enemy_claim.global_position)
-		var enemy_strength: int = _count_enemy_fighters(enemy_claim)
-		var size_score: float = float(our_strength - enemy_strength) / float(our_strength)
-		var distance_score: float = clampf(nearest / maxf(distance, 1.0), 0.0, 1.0)
-		var score: float = size_score * 0.7 + distance_score * 0.3
+		var score: float = float(gate.get("score", 0.0))
 		if score > best_score:
 			best_score = score
 			best_target = enemy_claim
@@ -3724,23 +3988,30 @@ func _start_raid(target: Node, why: String = "", goal: String = "") -> void:
 		return
 	
 	var target_clan: String = target.get("clan_name") if "clan_name" in target else "enemy"
-	var our_fighters: int = _living_clan_fighters()
-	var their_fighters: int = _count_enemy_fighters(target)
-	if their_fighters > our_fighters:
-		print("RAID_SKIP clan=%s reason=outnumbered ours=%d theirs=%d target=%s" % [
-			clan_name, our_fighters, their_fighters, target_clan
-		])
-		return
 
 	print("⚔️ ClanBrain %s: Setting raid intent against %s" % [clan_name, target_clan])
 	
 	# Calculate raider quota from living fighters, not corpses still listed in cavemen.
 	var defender_quota: int = get_defender_quota()
-	var raider_quota: int = mini(MAX_RAID_PARTY_SIZE, _living_clan_fighters() - defender_quota)
+	var living_now: int = _living_clan_fighters()
+	## Blood-proof harness: stale _npc_snapshot can empty cavemen — recount from the tree.
+	if living_now < MIN_RAID_PARTY_SIZE and DebugConfig and bool(DebugConfig.get("enable_raid_blood_proof")):
+		_npc_snapshot = []
+		_refresh_clan_members()
+		if territory:
+			territory.set_meta("defender_quota", 0)
+		defender_quota = 0
+		living_now = _living_clan_fighters()
+		if living_now < MIN_RAID_PARTY_SIZE:
+			living_now = _count_living_fighters_in_tree()
+	_refresh_raid_aggression_from_bravery()
+	var volunteer_free: int = _count_raid_volunteers_free()
+	var raider_quota: int = mini(MAX_RAID_PARTY_SIZE, living_now - defender_quota)
+	raider_quota = mini(raider_quota, volunteer_free)
 	
 	if raider_quota < MIN_RAID_PARTY_SIZE:
-		print("⚔️ ClanBrain %s: Not enough fighters for raid (need %d, have %d available)" % [
-			clan_name, MIN_RAID_PARTY_SIZE, raider_quota
+		print("⚔️ ClanBrain %s: Not enough fighters for raid (need %d, have %d available living=%d quota=%d volunteers=%d)" % [
+			clan_name, MIN_RAID_PARTY_SIZE, raider_quota, living_now, defender_quota, volunteer_free
 		])
 		return
 
@@ -3965,6 +4236,7 @@ static func on_raider_kill(killer: Node, victim: Node) -> void:
 		brain._apply_clan_morale_delta(CLAN_MORALE_RAIDER_KILL, "kill")
 		brain._on_raid_enemy_fighter_killed(victim)
 		brain._touch_raid_quiet()
+	## Feud death pairs / blood answer run from on_our_fighter_slain (single writer).
 
 
 static func on_our_fighter_slain(victim: Node, attacker: Node) -> void:
@@ -3987,8 +4259,54 @@ static func on_our_fighter_slain(victim: Node, attacker: Node) -> void:
 	var tree: SceneTree = victim.get_tree()
 	var brain: ClanBrain = _brain_for_clan_name(victim_clan, tree)
 	if brain:
+		## Opens blood pressure (until answered) + feud line / death pair via mutual write.
 		brain.record_raid_wrong(attacker_clan, RaidMotivePickerScript.KIND_KILLED)
 		brain._touch_raid_quiet()
+	if attacker and is_instance_valid(attacker):
+		_record_mutual_feud_death(attacker, victim)
+
+
+static func _npc_display_name(npc: Node) -> String:
+	if npc == null:
+		return ""
+	if npc.has_method("get_display_name"):
+		return str(npc.get_display_name())
+	if npc.get("display_name") != null and str(npc.get("display_name")) != "":
+		return str(npc.get("display_name"))
+	if npc.get("npc_name") != null and str(npc.get("npc_name")) != "":
+		return str(npc.get("npc_name"))
+	return str(npc.name)
+
+
+static func _record_mutual_feud_death(killer: Node, victim: Node) -> void:
+	if killer == null or victim == null:
+		return
+	if not is_instance_valid(killer) or not is_instance_valid(victim):
+		return
+	var killer_clan: String = ""
+	if killer.has_method("get_clan_name"):
+		killer_clan = str(killer.get_clan_name())
+	elif killer.get("clan_name") != null:
+		killer_clan = str(killer.get("clan_name"))
+	var victim_clan: String = str(victim.get("clan_name")) if victim.get("clan_name") != null else ""
+	if killer_clan == "" or victim_clan == "" or killer_clan == victim_clan:
+		return
+	var vtype: String = str(victim.get("npc_type")) if victim.get("npc_type") != null else ""
+	if vtype != "caveman" and vtype != "clansman":
+		return
+	var tree: SceneTree = killer.get_tree()
+	if tree == null:
+		tree = victim.get_tree()
+	var killer_name: String = _npc_display_name(killer)
+	var victim_name: String = _npc_display_name(victim)
+	var killer_brain: ClanBrain = _brain_for_clan_name(killer_clan, tree)
+	var victim_brain: ClanBrain = _brain_for_clan_name(victim_clan, tree)
+	## Killer clan: we killed them (may answer oldest blood).
+	if killer_brain:
+		killer_brain.record_feud_fighter_death(victim_clan, victim_name, killer_name, true)
+	## Victim clan: they killed us (counts + open blood already via record_raid_wrong).
+	if victim_brain:
+		victim_brain.record_feud_fighter_death(killer_clan, victim_name, killer_name, false)
 
 
 static func on_raider_break(npc: Node) -> void:
@@ -4002,9 +4320,19 @@ static func on_raider_break(npc: Node) -> void:
 			return
 	npc.set_meta("clan_morale_break_flee_until", flee_until)
 	var clan: String = str(npc.get("clan_name")) if npc.get("clan_name") != null else ""
-	var brain: ClanBrain = _brain_for_clan_name(clan, npc.get_tree())
+	var name_s: String = _npc_display_name(npc)
+	var MoraleBarScript = preload("res://scripts/combat/morale_bar.gd")
+	var bar: float = MoraleBarScript.current(npc)
+	var line: float = MoraleBarScript.flight_line(npc)
+	print("RAID_BREAK clan=%s name=%s bar=%.1f line=%.1f" % [clan, name_s, bar, line])
+	var tree: SceneTree = npc.get_tree() if npc.is_inside_tree() else null
+	var brain: ClanBrain = _brain_for_clan_name(clan, tree) if tree else null
 	if brain:
 		brain._apply_clan_morale_delta(CLAN_MORALE_RAIDER_BREAK, "break")
+		if brain.has_method("_notify_main_blood_proof"):
+			brain._notify_main_blood_proof(
+				"RAID_BREAK clan=%s name=%s bar=%.1f line=%.1f" % [clan, name_s, bar, line]
+			)
 
 
 func _begin_raid_retreat(reason: String) -> void:
@@ -4209,9 +4537,10 @@ func _split_party_roles(candidates: Array, max_count: int) -> Dictionary:
 
 
 func _form_raid_party(max_raiders: int) -> void:
-	"""Clan leader leads when he is free. Other men follow. One man does not start a raid."""
+	"""Clan leader leads when he is free. Bold men march; timid stay home (locks §4)."""
 	if not territory:
 		return
+	var tune: Dictionary = _raid_tune_snapshot()
 	var reserve_n: int = maxi(get_defender_quota(), cavemen.size() / 3)
 	var candidates: Array = []
 	for n in cavemen:
@@ -4230,6 +4559,10 @@ func _form_raid_party(max_raiders: int) -> void:
 	if owner != null and candidates.has(owner):
 		leader = owner
 	elif not candidates.is_empty():
+		## Prefer the boldest free man when the owner is not free.
+		candidates.sort_custom(func(a: Node, b: Node) -> bool:
+			return WeaponUseScript.bravery_of(a) > WeaponUseScript.bravery_of(b)
+		)
 		leader = candidates[0]
 	if leader == null or not is_instance_valid(leader):
 		return
@@ -4238,21 +4571,41 @@ func _form_raid_party(max_raiders: int) -> void:
 		if n == leader:
 			continue
 		follower_pool.append(n)
+	## Timid first → home guard; bold march.
 	follower_pool.sort_custom(func(a: Node, b: Node) -> bool:
-		var da: float = territory.global_position.distance_to(a.global_position)
-		var db: float = territory.global_position.distance_to(b.global_position)
-		return da > db
+		return WeaponUseScript.bravery_of(a) < WeaponUseScript.bravery_of(b)
 	)
+	var max_home: int = maxi(0, follower_pool.size() - (MIN_RAID_PARTY_SIZE - 1))
+	var home_skip: int = 0
+	for i in range(follower_pool.size()):
+		if home_skip >= max_home:
+			break
+		var nb: float = WeaponUseScript.bravery_of(follower_pool[i])
+		if RaidMotivePickerScript.is_raid_timid(nb, tune):
+			home_skip += 1
+		elif home_skip < reserve_n:
+			home_skip += 1
+		else:
+			break
 	var home_names: PackedStringArray = PackedStringArray()
-	var home_skip: int = mini(reserve_n, maxi(0, follower_pool.size() - (MIN_RAID_PARTY_SIZE - 1)))
 	for i in range(home_skip):
 		home_names.append(str(follower_pool[i].get("npc_name")))
+	var march_pool: Array = []
+	for i in range(home_skip, follower_pool.size()):
+		var m: Node = follower_pool[i]
+		if RaidMotivePickerScript.is_raid_timid(WeaponUseScript.bravery_of(m), tune):
+			home_names.append(str(m.get("npc_name")))
+			continue
+		march_pool.append(m)
+	march_pool.sort_custom(func(a: Node, b: Node) -> bool:
+		return WeaponUseScript.bravery_of(a) > WeaponUseScript.bravery_of(b)
+	)
 	var followers: Array = []
 	var cap: int = maxi(0, mini(max_raiders, candidates.size()) - 1)
-	for i in range(home_skip, follower_pool.size()):
+	for m2 in march_pool:
 		if followers.size() >= cap:
 			break
-		followers.append(follower_pool[i])
+		followers.append(m2)
 	if followers.is_empty():
 		return
 	territory.set_meta("raid_party_leader", leader)
@@ -4302,12 +4655,12 @@ func _form_raid_party(max_raiders: int) -> void:
 	var rt: Variant = raid_intent.get("target")
 	if rt and is_instance_valid(rt):
 		target_log = str(rt.get("clan_name")) if rt.get("clan_name") != null else ""
-	print("RAID_START clan=%s why=%s goal=%s target=%s leader=%s party=%d home_guard=%d names=%s" % [
+	var start_line: String = "RAID_START clan=%s why=%s goal=%s target=%s leader=%s party=%d home_guard=%d names=%s" % [
 		clan_name, why_log, goal_log, target_log, lname, followers.size() + 1, home_names.size(), ",".join(home_names)
-	])
-	_notify_main_capture_proof("RAID_START clan=%s why=%s goal=%s target=%s leader=%s party=%d home_guard=%d names=%s" % [
-		clan_name, why_log, goal_log, target_log, lname, followers.size() + 1, home_names.size(), ",".join(home_names)
-	])
+	]
+	print(start_line)
+	_notify_main_capture_proof(start_line)
+	_notify_main_blood_proof(start_line)
 	var tree2 = territory.get_tree() if territory else null
 	if tree2:
 		var pi2 = tree2.root.get_node_or_null("PlaytestInstrumentor")
@@ -4819,6 +5172,62 @@ func _on_raid_enemy_fighter_killed(victim: Node) -> void:
 	raid_intent["enemy_kills"] = int(raid_intent.get("enemy_kills", 0)) + 1
 	if territory:
 		territory.set_meta("raid_intent", raid_intent.duplicate())
+	var need: int = int(_raid_tune("raid_weaken_kills"))
+	var count: int = int(raid_intent.get("enemy_kills", 0))
+	var vname: String = _npc_display_name(victim)
+	var kill_line: String = "RAID_KILL clan=%s enemy=%s victim=%s count=%d need=%d" % [
+		clan_name, victim_clan, vname, count, need
+	]
+	print(kill_line)
+	_notify_main_blood_proof(kill_line)
+	_notify_main_capture_proof(kill_line)
+
+
+func _log_raid_odds_for_neighbors(pick_ctx: Dictionary) -> void:
+	var neighbors: Array = pick_ctx.get("neighbors", []) as Array
+	var tune: Dictionary = pick_ctx.get("tune", {}) as Dictionary
+	var feud_lines: Dictionary = pick_ctx.get("feud_lines", {}) as Dictionary
+	var stamped: String = str(pick_ctx.get("stamped_rival", ""))
+	for n in neighbors:
+		if n is not Dictionary:
+			continue
+		var target_clan: String = str(n.get("clan", ""))
+		var tip: bool = ClanFeudScript.neighbor_has_open_wrong(feud_lines, target_clan) or target_clan == stamped
+		var gate: Dictionary = RaidMotivePickerScript.evaluate_odds_gate(pick_ctx, n, tune, tip)
+		_emit_raid_odds_line(target_clan, gate, tip, float(n.get("distance", 0.0)))
+
+
+func _emit_raid_odds_line(target_clan: String, gate: Dictionary, tip: bool, distance: float = -1.0) -> void:
+	var dist_s: String = ("%.0f" % distance) if distance >= 0.0 else "?"
+	var line: String = "RAID_ODDS clan=%s target=%s ok=%s hard=%s score=%.2f win=%.2f dist=%s tip=%s detail=%s" % [
+		clan_name,
+		target_clan,
+		"yes" if bool(gate.get("ok", false)) else "no",
+		"yes" if bool(gate.get("hard", false)) else "no",
+		float(gate.get("score", 0.0)),
+		float(gate.get("win_ratio", 0.0)),
+		dist_s,
+		"yes" if tip else "no",
+		str(gate.get("detail", "")),
+	]
+	print(line)
+	_notify_main_blood_proof(line)
+
+
+func log_raid_odds_for_target(target_clan: String, neighbor_row: Dictionary, pick_ctx: Dictionary, tip: bool) -> Dictionary:
+	## Public helper for blood-proof harness (one explicit gate log).
+	var tune: Dictionary = pick_ctx.get("tune", {}) as Dictionary
+	var gate: Dictionary = RaidMotivePickerScript.evaluate_odds_gate(pick_ctx, neighbor_row, tune, tip)
+	_emit_raid_odds_line(target_clan, gate, tip, float(neighbor_row.get("distance", 0.0)))
+	return gate
+
+
+func _notify_main_blood_proof(line: String) -> void:
+	if territory == null or not territory.get_tree():
+		return
+	var main = territory.get_tree().get_first_node_in_group("main")
+	if main and main.has_method("register_raid_blood_proof_line"):
+		main.register_raid_blood_proof_line(line)
 
 
 func notify_raid_capture_home(captor_clan: String) -> void:
@@ -4838,6 +5247,14 @@ func notify_raid_capture_home_for_npc(prize: Node) -> void:
 	_set_raid_prize_state(pid, "joined", "home")
 	if prize.has_method("_clear_herd"):
 		prize._clear_herd("raid_capture_done")
+	## Taking a matching prize back answers an open theft against that clan.
+	var target: Node = raid_intent.get("target")
+	if target and is_instance_valid(target):
+		var enemy: String = str(target.get("clan_name")) if target.get("clan_name") != null else ""
+		if enemy != "" and ClanFeudScript.get_line(_feud_lines, enemy).get("theft_open", false):
+			_feud_lines = ClanFeudScript.clear_theft(_feud_lines, enemy)
+			_refresh_stamped_rival()
+			print("FEUD_THEFT_CLEAR clan=%s enemy=%s why=prize_back" % [clan_name, enemy])
 
 
 func _raid_goal_is_complete() -> bool:
@@ -4864,8 +5281,10 @@ func _raid_goal_is_complete() -> bool:
 
 func _log_raid_goal_done() -> void:
 	var goal: String = str(raid_intent.get("goal", ""))
-	print("RAID_GOAL_DONE clan=%s goal=%s why=%s" % [clan_name, goal, str(raid_intent.get("why", ""))])
-	_notify_main_capture_proof("RAID_GOAL_DONE clan=%s goal=%s why=%s" % [clan_name, goal, str(raid_intent.get("why", ""))])
+	var done_line: String = "RAID_GOAL_DONE clan=%s goal=%s why=%s" % [clan_name, goal, str(raid_intent.get("why", ""))]
+	print(done_line)
+	_notify_main_capture_proof(done_line)
+	_notify_main_blood_proof(done_line)
 	var tree = territory.get_tree() if territory else null
 	if tree:
 		var pi = tree.root.get_node_or_null("PlaytestInstrumentor")

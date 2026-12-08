@@ -40,14 +40,14 @@ Already locked before this interview: one building per plot, no batch system, no
 
 | Lock | Code |
 |------|------|
-| **No blunt size skip.** A camp is not safe just because it has more men, and it is not a target just because it has fewer. **Refined 2026-11-04:** the brain marches only when the odds look good. Opportunity, distance, and whether they can win weigh more than a feud. A rival can tip a close call. A rival cannot send them on a suicide march. The old `outnumbered` skip is still the wrong rule. See §11. | pending. Code still skips any larger camp (`outnumbered`). |
-| **How often a clan raids depends on its aggression.** Some clans never raid. See §4. **Who can raid whom:** player → AI, player → player, AI → player, AI → AI; **never raid yourself**. Player orders own raids (Party UI); ClanBrain does **not** auto-raid for the player clan. AI brains march outward. §17. | partial (`raid_temper` is a stub stuck at 0) |
+| **No blunt size skip.** A camp is not safe just because it has more men, and it is not a target just because it has fewer. **Refined 2026-11-04:** the brain marches only when the odds look good. Opportunity, distance, and whether they can win weigh more than a feud. A rival can tip a close call. A rival cannot send them on a suicide march. See §11. | **built** (`RaidMotivePicker.evaluate_odds_gate`; skip `bad_odds`). Cutoffs are playtest knobs. |
+| **How often a clan raids depends on its aggression.** Some clans never raid. See §4. **Who can raid whom:** player → AI, player → player, AI → player, AI → AI; **never raid yourself**. Player orders own raids (Party UI); ClanBrain does **not** auto-raid for the player clan. AI brains march outward. §17. | **built** (Bravery → `raid_temper` aggression; bold march / timid home; `RAID_BRAVERY`) |
 | **No protection for new camps.** A fresh camp can be raided. | built (nothing prevents it) |
 | **Flag wiped, player survives:** you keep playing as a **solo restart** (no clansmen on your roster). Former fighters use the **exile → fork-clan** pipeline (§13): slot check on the map, survival rolls; **at most one fork clan per wipe event** if a slot is open. They are no longer yours. | pending |
 | **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. **Player UX:** standoff choices appear **after H** and a party is forming — auto-resolve until then (Round 10b). | pending |
 | **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). **Babies** need mother/hut + pantry — feeding ties into this ladder, not timer alone (Round 12). | pending |
 | **Mammoth:** dangerous big prey that fights back and never hunts people. High reward. Taming is deferred. | partial |
-| **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | partial. `raid_joined` men currently never lose nerve from the nudge. |
+| **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | **built** (`morale_bar` nudge applies to `raid_joined`; Attack/Guard courage; `RAID_BREAK` on flight). |
 
 ## 4. Character attributes and fight nerve
 
@@ -177,7 +177,7 @@ Full spec: [the_land.md](the_land.md). Zone map: [environment_goal.md](environme
 
 ## 11. Clan feuds (2026-11-04)
 
-The rival is a clan. This is the nemesis idea without a man who levels up or returns from the dead. Full note: [future implementations/clan_feud.md](future%20implementations/clan_feud.md). Not built.
+The rival is a clan. This is the nemesis idea without a man who levels up or returns from the dead. Full note: [future implementations/clan_feud.md](future%20implementations/clan_feud.md). **Feud lines / stamped rival / until-answered grudges: built** (`clan_feud.gd`, ClanBrain). Clan-screen UI and rival icon art still pending.
 
 - Each clan brain stores one feud line per neighbor: kill counts both ways, the last **3** death pairs, and whether blood or theft is still open. Older pairs drop. Counts stay. This is the rival mark. It is not an AI diary.
 - The worst open score is the one **stamped rival** on the clan screen. Score means their kills of us minus our kills of them.

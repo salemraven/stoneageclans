@@ -139,6 +139,8 @@ var hunt_watch_style: String = ""
 ## Enough fighters to pass the raid gate, no forced march. CLI: `--raid-decision-proof`
 var enable_raid_decision_proof: bool = false
 var enable_raid_capture_proof: bool = false
+## Seed blood + weaken march + kills + FEUD_ANSWER. CLI: `--raid-blood-proof`
+var enable_raid_blood_proof: bool = false
 var eval_ai_arena_clan_count: int = 4
 ## Extra cavemen per AI claim in the arena (leader already spawned). 5 extras = 6-man parties.
 var eval_ai_arena_extra_fighters: int = 5
@@ -338,7 +340,15 @@ func _parse_command_line_args() -> void:
 		enable_ai_combat_observe = true
 		print("✓ Raid capture proof: forced theft raid must capture one woman")
 
-	if "--ai-combat-observe" in args or enable_ai_raid_probe or enable_hunt_loot_proof or enable_raid_decision_proof or enable_raid_capture_proof:
+	if "--raid-blood-proof" in args:
+		enable_raid_blood_proof = true
+		if session_quit_after_seconds <= 0.0:
+			session_quit_after_seconds = 300.0
+			print("✓ Raid blood proof auto-quit after %.0fs" % session_quit_after_seconds)
+		enable_ai_combat_observe = true
+		print("✓ Raid blood proof: seed blood, weaken march, kills, FEUD_ANSWER")
+
+	if "--ai-combat-observe" in args or enable_ai_raid_probe or enable_hunt_loot_proof or enable_raid_decision_proof or enable_raid_capture_proof or enable_raid_blood_proof:
 		enable_ai_combat_observe = true
 		eval_hair_gallery_count = 0
 		eval_wild_women_near_start = 0

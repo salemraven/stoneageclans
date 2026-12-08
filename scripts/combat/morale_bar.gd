@@ -18,6 +18,8 @@ const LEADER_SHOCK_SEC := 8.0
 const SPREAD_RADIUS := 560.0
 const NUDGE_INTERVAL := 1.0
 const NUDGE_MAX := 8.0
+## Ordered Attack/Guard courage (locks §3): boosts nerve; does not block fear.
+const ORDER_COURAGE_NUDGE := 3.0
 const RAID_FLIGHT_LINE_OFFSET := -36.0
 const META_BAR := "morale_bar_value"
 const META_LOG_SIG := "morale_log_sig"
@@ -242,6 +244,15 @@ static func tick_drift(npc: Node, delta: float) -> void:
 		_set_bar(npc, minf(DRIFT_TO, bar + step))
 
 
+## Pure nudge math (unit-testable). Attack/Guard add courage; raid_joined is not immune.
+static func compute_nudge_delta(npc: Node, situational: float) -> float:
+	var delta_bar: float = clampf(situational * 2.5, -NUDGE_MAX, NUDGE_MAX)
+	var mode: String = FightFlight.ordered_mode(npc)
+	if mode == "ATTACK" or mode == "GUARD":
+		delta_bar = clampf(delta_bar + ORDER_COURAGE_NUDGE, -NUDGE_MAX, NUDGE_MAX)
+	return delta_bar
+
+
 static func tick_combat_nudge(npc: Node, target: Node, delta: float) -> void:
 	if npc == null or not is_fighter(npc) or target == null or not is_instance_valid(target):
 		return
@@ -253,11 +264,10 @@ static func tick_combat_nudge(npc: Node, target: Node, delta: float) -> void:
 		return
 	npc.set_meta("morale_nudge_acc", 0.0)
 	var situational: float = FightFlight.score(npc, target)
-	var delta_bar: float = clampf(situational * 2.5, -NUDGE_MAX, NUDGE_MAX)
+	var delta_bar: float = compute_nudge_delta(npc, situational)
 	if absf(delta_bar) < 0.5:
 		return
-	if delta_bar < 0.0 and bool(npc.get_meta("raid_joined", false)):
-		return
+	## Raiders (`raid_joined`) feel fear nudges like anyone else — no immunity.
 	_apply_delta(npc, delta_bar, "nudge")
 
 

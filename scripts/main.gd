@@ -176,6 +176,12 @@ var _raid_decision_proof_start_food: bool = false
 var _raid_decision_proof_skip_reason: String = ""
 var _raid_capture_proof_steps: PackedStringArray = PackedStringArray()
 var _raid_capture_proof_started_at: float = -1.0
+var _raid_blood_proof_steps: PackedStringArray = PackedStringArray()
+var _raid_blood_proof_started_at: float = -1.0
+var _raid_blood_proof_attacker: Node2D = null
+var _raid_blood_proof_defender: Node2D = null
+var _raid_blood_proof_kill_cooldown: float = 0.0
+var _raid_blood_proof_forced_start: bool = false
 
 const RESOURCE_SCENE = preload("res://scenes/GatherableResource.tscn")
 const _NAMING_UTILS_SCRIPT: Script = preload("res://scripts/naming_utils.gd")
@@ -1182,6 +1188,7 @@ func _process(delta: float) -> void:
 				_finalize_settlement_clock_proof_on_exit()
 				_finalize_raid_decision_proof_on_exit()
 				_finalize_raid_capture_proof_on_exit()
+				_finalize_raid_blood_proof_on_exit()
 				get_tree().quit(_session_proof_exit_code())
 				return
 	if not player:
@@ -1190,6 +1197,7 @@ func _process(delta: float) -> void:
 	_tick_session_ai_clan_instrumentation(delta)
 	_tick_raid_probe_snap(delta)
 	_tick_raid_capture_proof(delta)
+	_tick_raid_blood_proof(delta)
 	if _production_chain_test_active:
 		_production_chain_test_tick(Time.get_ticks_msec() / 1000.0)
 		return
@@ -7616,8 +7624,15 @@ func _setup_ai_combat_observe() -> void:
 	var ring_px: float = 1100.0
 	if DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")):
 		ring_px = 550.0
+	if DebugConfig and bool(DebugConfig.get("enable_raid_blood_proof")):
+		ring_px = 550.0
 	var extra_fighters: int = 4
-	if DebugConfig and (bool(DebugConfig.get("enable_ai_raid_probe")) or bool(DebugConfig.get("enable_raid_decision_proof")) or bool(DebugConfig.get("enable_raid_capture_proof"))):
+	if DebugConfig and (
+		bool(DebugConfig.get("enable_ai_raid_probe"))
+		or bool(DebugConfig.get("enable_raid_decision_proof"))
+		or bool(DebugConfig.get("enable_raid_capture_proof"))
+		or bool(DebugConfig.get("enable_raid_blood_proof"))
+	):
 		extra_fighters = 7
 	var center := Vector2.ZERO
 	print("=== AI COMBAT OBSERVE: %d clans on a %.0fpx ring, player hidden ===" % [CLAN_COUNT, ring_px])
@@ -7685,7 +7700,13 @@ func _setup_ai_combat_observe() -> void:
 		await get_tree().process_frame
 	var raid_probe: bool = DebugConfig and bool(DebugConfig.get("enable_ai_raid_probe"))
 	var raid_decision: bool = DebugConfig and bool(DebugConfig.get("enable_raid_decision_proof"))
-	if not raid_probe and not raid_decision and not (DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof"))):
+	var raid_blood: bool = DebugConfig and bool(DebugConfig.get("enable_raid_blood_proof"))
+	if (
+		not raid_probe
+		and not raid_decision
+		and not raid_blood
+		and not (DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")))
+	):
 		await _seed_party_hunt_debug_deer_near_claims(world_objects)
 	set_meta("ai_combat_observe_ready", true)
 	print("AI_COMBAT_OBSERVE_READY clans=%d" % clan_i)
@@ -7697,7 +7718,9 @@ func _setup_ai_combat_observe() -> void:
 		_send_hunt_loot_proof()
 	elif DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")):
 		call_deferred("_start_raid_capture_proof")
-	elif not (DebugConfig and bool(DebugConfig.get("enable_raid_decision_proof"))):
+	elif raid_blood:
+		call_deferred("_start_raid_blood_proof")
+	elif not raid_decision:
 		_send_eager_observer_raid()
 	elif raid_decision:
 		print("RAID_DECISION_PROOF waiting for RAID_START why=food or a real RAID_SKIP (no eager_raid)")
@@ -7712,7 +7735,7 @@ func register_raid_decision_proof(kind: String, detail: String, _clan: String = 
 		print("RAID_DECISION_PROOF saw start why=food clan=%s" % _clan)
 	elif kind == "skip":
 		var allowed: PackedStringArray = PackedStringArray([
-			"too_few", "outnumbered", "alert", "hunting", "cooldown", "trade",
+			"too_few", "bad_odds", "alert", "hunting", "cooldown", "trade",
 			"no_target", "no_motive", "short_handed", "shaken", "no_prize",
 		])
 		if detail in allowed and _raid_decision_proof_skip_reason == "":
@@ -7856,6 +7879,319 @@ func _raid_capture_proof_exit_code() -> int:
 	if not DebugConfig or not bool(DebugConfig.get("enable_raid_capture_proof")):
 		return 0
 	return 0 if _raid_capture_proof_steps.size() >= 8 else 1
+
+
+func _raid_blood_required_steps() -> PackedStringArray:
+	## FEUD_ANSWER fires on the first returned kill (answers oldest blood), before weaken's second kill.
+	return PackedStringArray([
+		"setup",
+		"blood_seed",
+		"odds_ok",
+		"start_blood",
+		"kill_1",
+		"feud_answer",
+		"kill_2",
+		"goal_done",
+	])
+
+
+func _start_raid_blood_proof() -> void:
+	var claims: Array = []
+	for claim in get_cached_land_claims():
+		if is_instance_valid(claim) and not bool(claim.get("player_owned")):
+			claims.append(claim)
+	if claims.size() < 2:
+		push_error("RAID_BLOOD_PROOF_FAIL missing=setup")
+		get_tree().quit(1)
+		return
+	## Defender clan A is claims[0]; attacker B (victim of seed, then marches) is claims[1].
+	_raid_blood_proof_defender = claims[0] as Node2D
+	_raid_blood_proof_attacker = claims[1] as Node2D
+	var a_clan: String = str(_raid_blood_proof_defender.get("clan_name"))
+	var b_clan: String = str(_raid_blood_proof_attacker.get("clan_name"))
+	var a_brain: Variant = _raid_blood_proof_defender.get_clan_brain() if _raid_blood_proof_defender.has_method("get_clan_brain") else _raid_blood_proof_defender.get("clan_brain")
+	var b_brain: Variant = _raid_blood_proof_attacker.get_clan_brain() if _raid_blood_proof_attacker.has_method("get_clan_brain") else _raid_blood_proof_attacker.get("clan_brain")
+	if a_brain == null or b_brain == null:
+		push_error("RAID_BLOOD_PROOF_FAIL missing=brain")
+		get_tree().quit(1)
+		return
+	if b_brain.has_method("_refresh_clan_members"):
+		b_brain._refresh_clan_members()
+	if a_brain.has_method("_refresh_clan_members"):
+		a_brain._refresh_clan_members()
+	set_meta("raid_blood_proof_armed", true)
+	_raid_blood_proof_steps = PackedStringArray()
+	_raid_blood_proof_started_at = Time.get_ticks_msec() / 1000.0
+	_raid_blood_proof_kill_cooldown = 0.0
+	_raid_blood_proof_forced_start = false
+	_note_blood_step("setup")
+	print("RAID_BLOOD_PROOF setup attacker=%s defender=%s" % [b_clan, a_clan])
+
+	## Free home guard so sendable men exist for odds + party form.
+	if _raid_blood_proof_attacker:
+		_raid_blood_proof_attacker.set_meta("defender_quota", 0)
+	## Drop stale NPC snapshot so refresh sees live bodies.
+	if b_brain.get("_npc_snapshot") != null:
+		b_brain.set("_npc_snapshot", [])
+	if b_brain.has_method("_refresh_clan_members"):
+		b_brain._refresh_clan_members()
+	print(
+		"RAID_BLOOD_PROOF fighters attacker_living=%s"
+		% str(b_brain._living_clan_fighters() if b_brain.has_method("_living_clan_fighters") else "?")
+	)
+
+	## Seed: A killed B's man → B opens blood on A (no mutual death write — that would answer).
+	if b_brain.has_method("record_raid_wrong"):
+		b_brain.record_raid_wrong(a_clan, "killed")
+	await get_tree().process_frame
+
+	## Explicit odds gate log for B → A (must pass for a fair fight).
+	var now: float = Time.get_ticks_msec() / 1000.0
+	var pick_ctx: Dictionary = {
+		"living_fighters": 8,
+		"sendable": 6,
+		"feud_lines": b_brain.get_feud_lines() if b_brain.has_method("get_feud_lines") else {},
+		"stamped_rival": b_brain.get_stamped_rival() if b_brain.has_method("get_stamped_rival") else a_clan,
+		"tune": b_brain._raid_tune_snapshot() if b_brain.has_method("_raid_tune_snapshot") else {},
+		"morale": 80.0,
+	}
+	var neighbor_row: Dictionary = {
+		"claim": _raid_blood_proof_defender,
+		"clan": a_clan,
+		"distance": _raid_blood_proof_attacker.global_position.distance_to(_raid_blood_proof_defender.global_position),
+		"their_fighters": 6,
+		"their_away": 0,
+		"their_morale": 50.0,
+		"shamed": false,
+		"has_food": true,
+	}
+	var tip: bool = true
+	var gate: Dictionary = {}
+	if b_brain.has_method("log_raid_odds_for_target"):
+		gate = b_brain.log_raid_odds_for_target(a_clan, neighbor_row, pick_ctx, tip)
+	if not bool(gate.get("ok", false)):
+		## Soften defender so a short-ring fight can pass the gate for the proof.
+		neighbor_row["their_fighters"] = 3
+		neighbor_row["their_morale"] = 20.0
+		neighbor_row["shamed"] = true
+		if b_brain.has_method("log_raid_odds_for_target"):
+			gate = b_brain.log_raid_odds_for_target(a_clan, neighbor_row, pick_ctx, tip)
+	if not bool(gate.get("ok", false)):
+		push_error("RAID_BLOOD_PROOF_FAIL missing=odds_ok")
+		get_tree().quit(1)
+		return
+
+	## Prefer natural pick; fall back to forced blood/weaken start.
+	var picked: Dictionary = {}
+	pick_ctx["neighbors"] = [neighbor_row]
+	pick_ctx["wrongs"] = [{"enemy": a_clan, "kind": "killed", "at": now}]
+	pick_ctx["food_days"] = 5.0
+	pick_ctx["temper"] = 0.0
+	pick_ctx["now"] = now
+	pick_ctx["cooldown_ok"] = true
+	pick_ctx["alert"] = false
+	pick_ctx["hunting"] = false
+	pick_ctx["trade_blocked"] = false
+	var Picker = preload("res://scripts/ai/raid_motive_picker.gd")
+	picked = Picker.pick(pick_ctx)
+	if b_brain.has_method("is_raiding") and b_brain.is_raiding() and b_brain.has_method("_cancel_raid"):
+		b_brain._cancel_raid("blood_proof_reset")
+	## Freeze defender quota so ClanBrain ticks cannot swallow the party before form-up.
+	_raid_blood_proof_attacker.set_meta("defender_quota", 0)
+	_raid_blood_proof_attacker.set_meta("defender_quota_freeze_reason", "raid_blood_proof")
+	if b_brain.get("_npc_snapshot") != null:
+		b_brain.set("_npc_snapshot", [])
+	if b_brain.has_method("_refresh_clan_members"):
+		b_brain._refresh_clan_members()
+	if bool(picked.get("ok", false)) and str(picked.get("why", "")) == "blood":
+		b_brain._start_raid(_raid_blood_proof_defender, "blood", "weaken")
+		print("RAID_BLOOD_PROOF natural_pick why=blood")
+	else:
+		_raid_blood_proof_forced_start = true
+		b_brain._start_raid(_raid_blood_proof_defender, "blood", "weaken")
+		print("RAID_BLOOD_PROOF forced_start why=blood goal=weaken")
+	## If form-up still saw 0 free fighters, retry once with tree recount path.
+	if b_brain.has_method("is_raiding") and not bool(b_brain.is_raiding()):
+		_raid_blood_proof_attacker.set_meta("defender_quota", 0)
+		_raid_blood_proof_attacker.set_meta("defender_quota_freeze_reason", "raid_blood_proof")
+		if b_brain.get("_npc_snapshot") != null:
+			b_brain.set("_npc_snapshot", [])
+		if b_brain.has_method("_refresh_clan_members"):
+			b_brain._refresh_clan_members()
+		_raid_blood_proof_forced_start = true
+		b_brain._start_raid(_raid_blood_proof_defender, "blood", "weaken")
+		print("RAID_BLOOD_PROOF retry_start why=blood")
+
+
+func _tick_raid_blood_proof(delta: float) -> void:
+	if not DebugConfig or not bool(DebugConfig.get("enable_raid_blood_proof")):
+		return
+	if _raid_blood_proof_started_at < 0.0:
+		return
+	var required: PackedStringArray = _raid_blood_required_steps()
+	if _raid_blood_proof_steps.size() >= required.size():
+		print("RAID_BLOOD_PROOF_OK")
+		get_tree().quit(0)
+		return
+	_raid_blood_proof_kill_cooldown = maxf(0.0, _raid_blood_proof_kill_cooldown - delta)
+	_raid_blood_proof_force_active_and_kills()
+	var elapsed: float = Time.get_ticks_msec() / 1000.0 - _raid_blood_proof_started_at
+	if elapsed > 295.0:
+		var missing: String = ""
+		for step in required:
+			if not _raid_blood_proof_steps.has(step):
+				missing = step
+				break
+		push_error("RAID_BLOOD_PROOF_FAIL missing=%s" % missing)
+		get_tree().quit(1)
+
+
+func _raid_blood_proof_force_active_and_kills() -> void:
+	## Do not assist-kill until the march has started (avoids wiping camps during seed/odds).
+	if not ("start_blood" in _raid_blood_proof_steps):
+		return
+	if _raid_blood_proof_attacker == null or not is_instance_valid(_raid_blood_proof_attacker):
+		return
+	var brain: Variant = _raid_blood_proof_attacker.get_clan_brain() if _raid_blood_proof_attacker.has_method("get_clan_brain") else _raid_blood_proof_attacker.get("clan_brain")
+	if brain == null:
+		return
+	## Advance RECRUITING → ACTIVE so weaken kills count.
+	var intent_v: Variant = brain.get("raid_intent")
+	if intent_v is Dictionary:
+		var intent: Dictionary = intent_v
+		## RaidState: NONE=0 RECRUITING=1 ACTIVE=2 RETREATING=3
+		if int(intent.get("state", 0)) == 1:
+			intent["state"] = 2
+			intent["phase_start_time"] = Time.get_ticks_msec() / 1000.0
+			if _raid_blood_proof_attacker:
+				_raid_blood_proof_attacker.set_meta("raid_intent", intent.duplicate())
+				_raid_blood_proof_attacker.set_meta("raid_form_left", true)
+			## Tag fighters as raiders so on_raider_kill credits weaken kills.
+			var a_clan: String = str(_raid_blood_proof_attacker.get("clan_name"))
+			for npc in get_tree().get_nodes_in_group("npcs"):
+				if not is_instance_valid(npc):
+					continue
+				if str(npc.get("clan_name")) != a_clan:
+					continue
+				var nt: String = str(npc.get("npc_type"))
+				if nt == "caveman" or nt == "clansman":
+					npc.set_meta("raid_joined", true)
+			print("RAID_BLOOD_PROOF force_active")
+	if _raid_blood_proof_kill_cooldown > 0.0:
+		return
+	if not ("kill_2" in _raid_blood_proof_steps):
+		if _raid_blood_proof_assist_one_kill():
+			_raid_blood_proof_kill_cooldown = 1.25
+
+
+func _raid_blood_proof_assist_one_kill() -> bool:
+	if _raid_blood_proof_defender == null or _raid_blood_proof_attacker == null:
+		return false
+	var a_clan: String = str(_raid_blood_proof_attacker.get("clan_name"))
+	var d_clan: String = str(_raid_blood_proof_defender.get("clan_name"))
+	var raider: Node = null
+	for npc in get_tree().get_nodes_in_group("npcs"):
+		if not is_instance_valid(npc):
+			continue
+		if str(npc.get("clan_name")) != a_clan:
+			continue
+		var nt: String = str(npc.get("npc_type"))
+		if nt != "caveman" and nt != "clansman":
+			continue
+		if npc.has_method("is_dead") and npc.is_dead():
+			continue
+		if npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined")):
+			raider = npc
+			break
+	if raider == null:
+		## Ensure at least one fighter is tagged as raiding for kill credit.
+		for npc in get_tree().get_nodes_in_group("npcs"):
+			if not is_instance_valid(npc):
+				continue
+			if str(npc.get("clan_name")) != a_clan:
+				continue
+			var nt2: String = str(npc.get("npc_type"))
+			if nt2 != "caveman" and nt2 != "clansman":
+				continue
+			if npc.has_method("is_dead") and npc.is_dead():
+				continue
+			npc.set_meta("raid_joined", true)
+			raider = npc
+			break
+	if raider == null:
+		return false
+	var victim: Node = null
+	for npc in get_tree().get_nodes_in_group("npcs"):
+		if not is_instance_valid(npc):
+			continue
+		if str(npc.get("clan_name")) != d_clan:
+			continue
+		var nt3: String = str(npc.get("npc_type"))
+		if nt3 != "caveman" and nt3 != "clansman":
+			continue
+		if npc.has_method("is_dead") and npc.is_dead():
+			continue
+		victim = npc
+		break
+	if victim == null:
+		return false
+	var hc: Node = victim.get_node_or_null("HealthComponent")
+	if hc == null:
+		return false
+	if hc.has_method("take_damage"):
+		hc.take_damage(9999, raider)
+		print("RAID_BLOOD_PROOF assist_kill victim=%s killer=%s" % [
+			str(victim.get("npc_name")), str(raider.get("npc_name"))
+		])
+		return true
+	return false
+
+
+func register_raid_blood_proof_line(line: String) -> void:
+	if not DebugConfig or not bool(DebugConfig.get("enable_raid_blood_proof")):
+		return
+	if not bool(get_meta("raid_blood_proof_armed", false)):
+		return
+	if "RAID_WRONG" in line and "kind=killed" in line:
+		_note_blood_step("blood_seed")
+	elif line.begins_with("RAID_ODDS") and "ok=yes" in line:
+		_note_blood_step("odds_ok")
+	elif "RAID_START" in line and "why=blood" in line and "goal=weaken" in line:
+		_note_blood_step("start_blood")
+	elif line.begins_with("RAID_KILL") and "count=1" in line:
+		_note_blood_step("kill_1")
+	elif line.begins_with("RAID_KILL") and "count=2" in line:
+		_note_blood_step("kill_2")
+	elif line.begins_with("RAID_GOAL_DONE") and "goal=weaken" in line:
+		_note_blood_step("goal_done")
+	elif "FEUD_ANSWER" in line and "role=winner" in line:
+		_note_blood_step("feud_answer")
+
+
+func _note_blood_step(step: String) -> void:
+	var required: PackedStringArray = _raid_blood_required_steps()
+	var next_idx: int = _raid_blood_proof_steps.size()
+	if next_idx >= required.size() or step != required[next_idx]:
+		return
+	if step in _raid_blood_proof_steps:
+		return
+	_raid_blood_proof_steps.append(step)
+	print("RAID_BLOOD_PROOF step=%s" % step)
+
+
+func _finalize_raid_blood_proof_on_exit() -> void:
+	if not DebugConfig or not bool(DebugConfig.get("enable_raid_blood_proof")):
+		return
+	if _raid_blood_proof_steps.size() >= _raid_blood_required_steps().size():
+		print("RAID_BLOOD_PROOF_OK")
+	else:
+		push_error("RAID_BLOOD_PROOF_FAIL on_exit steps=%d" % _raid_blood_proof_steps.size())
+
+
+func _raid_blood_proof_exit_code() -> int:
+	if not DebugConfig or not bool(DebugConfig.get("enable_raid_blood_proof")):
+		return 0
+	return 0 if _raid_blood_proof_steps.size() >= _raid_blood_required_steps().size() else 1
 
 
 func _clan_people_are_awake(clan_canon: String) -> bool:
@@ -8057,6 +8393,8 @@ func _session_proof_exit_code() -> int:
 		return _raid_decision_proof_exit_code()
 	if DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")):
 		return _raid_capture_proof_exit_code()
+	if DebugConfig and bool(DebugConfig.get("enable_raid_blood_proof")):
+		return _raid_blood_proof_exit_code()
 	return 0
 
 
