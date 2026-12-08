@@ -2,7 +2,7 @@
 
 **Status:** NPC raids use motive + goal evaluation (`raid_motive_picker.gd`, `clan_brain.gd`). Score-based start is **removed.**  
 **Last Updated:** 2026-11-04  
-**Locked (2026-10-13, refined 2026-11-04); odds gate built:** there is no blunt “more men than us, never raid” rule. A bigger camp can be hit when the odds look good. A march still starts only when the brain thinks it can win (opportunity, distance, winnability) via `RaidMotivePicker.evaluate_odds_gate`. How often a clan raids comes from its fighters' **bravery and aggression** (replaces `raid_temper` — still pending). Raiders break off when the party's nerve breaks. Details: [director_locks_2026_10.md](director_locks_2026_10.md) §3, §4, and §11.  
+**Locked (2026-10-13, refined 2026-11-04); odds gate built:** there is no blunt “more men than us, never raid” rule. A bigger camp can be hit when the odds look good. A march still starts only when the brain thinks it can win (opportunity, distance, winnability) via `RaidMotivePicker.evaluate_odds_gate`. How often a clan raids comes from its fighters' **Bravery** (mean core, leader tilt → aggression / `raid_temper`). Bold men march; timid stay home. Raiders break off when the party's nerve breaks. Details: [director_locks_2026_10.md](director_locks_2026_10.md) §3, §4, and §11.  
 **Grudge expiry (2026-10-31, code shipped):** blood and theft no longer expire on a timer. They stay open until answered (`ClanFeud` lines on ClanBrain). The names that outlive the pressure live in [story_data.md](story_data.md) §8. The 60-second gap between raids is unchanged.  
 **Feud target (2026-11-04, code shipped):** if several bloods are open, march on the worst kill score among neighbors they can beat. One death still answers the oldest blood. Stamped rival = worst open score. [director_locks_2026_10.md](director_locks_2026_10.md) §11.  
 **Odds gate (2026-11-04, code shipped):** the brain starts a raid or a blood feud only when it thinks it can win. Opportunity, distance, and winnability weigh more than the feud. A rival can tip a close call. A rival cannot force a suicide march. Blunt `outnumbered` skip is retired (`bad_odds` when nobody passes). The old score table stays retired. Cutoff knobs live in `DEFAULT_TUNE` / ClanBrainTuningConfig — measure in play.  
@@ -114,20 +114,19 @@ One line per fact (mirrored on `PlaytestInstrumentor` where noted): `RAID_SKIP`,
 
 - `tools/raid_motive_verify.gd` → `RAID_MOTIVE_OK` (start rules, prize states, food goal, no direct herd in loose capture path).
 - `tools/test_raid_nerve.gd` → `RAID_NERVE_OK` (`raid_joined` fear nudges, Attack/Guard courage, `RAID_BREAK`).
+- `tools/test_raid_bravery.gd` → `RAID_BRAVERY_OK` (aggression from Bravery, peaceful skip thin/restless, volunteer filter).
 - Headless `--raid-decision-proof` with `--ai-combat-observe` → `RAID_DECISION_PROOF_OK` with `RAID_START why=food` or a real `RAID_SKIP` (not `hungry` / score / `eager_raid`; `no_prize` allowed).
 - Headless `--raid-capture-proof` with `--ai-combat-observe` → forced theft `take_women`; must log in order: `RAID_START why=theft goal=take_women`, `RAID_GOAL` (Living Hut), `RAID_BUILDING_DOWN`, `RAID_CAPTURE`, `RAID_WRONG kind=stole`, `NPC … joined clan … (entered herder's land claim)`, `RAID_PRIZE state=joined`, `RAID_GOAL_DONE`, then `RAID_CAPTURE_PROOF_OK`. Raid leader must not sit in `herd_wildnpc` during the march.
 
-### Temper (traits later)
+### Temper / Bravery appetite (locks §4)
 
-**Locked (2026-10-13):** `raid_temper` is replaced by the average **bravery and aggression** of the clan's fighters, tilted by the leader. Bold men volunteer for raids and timid men stay home. See [director_locks_2026_10.md](director_locks_2026_10.md) §4. The table below describes today's stub.
+**Built:** `raid_temper` is derived each evaluate from fighter **Bravery** cores (0–1), tilted by the leader (`aggression_from_braveries` → -1…+1). Log: `RAID_BRAVERY clan=… aggression=… bold=… timid=… volunteers=…`. Bold men (`>= raid_bravery_bold_min`) prefer the march; timid (`<= raid_bravery_timid_max`) stay home. Food, blood, and theft ignore aggression. Peaceful appetite does not open `too_few`, `bad_odds`, `alert`, `hunting`, or `cooldown`.
 
-`raid_temper` is one number from -1 peaceful to +1 warlike. It stays 0 until traits write it. Food, blood, and theft ignore it. It does not open `too_few`, `bad_odds`, `alert`, `hunting`, or `cooldown`.
-
-| Temper | Optional marches |
+| Aggression | Optional marches |
 |--------|------------------|
-| Peaceful (-1) | No `restless`. No `thin`. |
-| Plain (0) | All five motives as written. |
-| Warlike (+1) | `restless` after a shorter quiet, and at morale 50 instead of 70. `thin` still means a neighbor who is actually smaller. |
+| Peaceful (≤ -0.5) | No `restless`. No `thin`. |
+| Plain | All five motives as written. |
+| Warlike (≥ 0.5) | `restless` after a shorter quiet, and at morale 50 instead of 70. `thin` still means a neighbor who is actually smaller. |
 
 ---
 

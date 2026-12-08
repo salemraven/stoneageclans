@@ -46,6 +46,10 @@ const DEFAULT_TUNE := {
 	"raid_odds_feud_tip": 0.12,
 	"raid_odds_shame_meet_factor": 0.65,
 	"raid_odds_low_morale": 30.0,
+	## Bravery → clan aggression + who marches (locks §4). Playtest knobs.
+	"raid_bravery_bold_min": 0.55,
+	"raid_bravery_timid_max": 0.40,
+	"raid_bravery_leader_weight": 2.0,
 }
 
 
@@ -323,6 +327,50 @@ static func _temper_peaceful(temper: float) -> bool:
 
 static func _temper_warlike(temper: float) -> bool:
 	return temper >= 0.5
+
+
+## Map mean Bravery (0–1) → aggression temper (-1 peaceful … +1 warlike).
+static func bravery_to_aggression(avg_bravery: float) -> float:
+	return clampf((avg_bravery - 0.5) * 2.0, -1.0, 1.0)
+
+
+## Clan raid appetite from fighter Bravery cores, tilted by the leader (locks §4).
+## `leader_bravery` < 0 means no extra leader tilt (leader already in `values` or unknown).
+static func aggression_from_braveries(values: Array, leader_bravery: float = -1.0, tune: Dictionary = {}) -> float:
+	if values.is_empty():
+		return 0.0
+	var leader_w: float = maxf(1.0, float(tune_value(tune, "raid_bravery_leader_weight")))
+	var sum: float = 0.0
+	var wsum: float = 0.0
+	for v in values:
+		sum += clampf(float(v), 0.0, 1.0)
+		wsum += 1.0
+	if leader_bravery >= 0.0:
+		## Leader already counted once in values; add (weight-1) more.
+		sum += clampf(leader_bravery, 0.0, 1.0) * (leader_w - 1.0)
+		wsum += leader_w - 1.0
+	return bravery_to_aggression(sum / maxf(wsum, 1.0))
+
+
+static func is_raid_bold(bravery: float, tune: Dictionary = {}) -> bool:
+	return bravery >= float(tune_value(tune, "raid_bravery_bold_min"))
+
+
+static func is_raid_timid(bravery: float, tune: Dictionary = {}) -> bool:
+	return bravery <= float(tune_value(tune, "raid_bravery_timid_max"))
+
+
+## Timid stay home; mid + bold may march.
+static func is_raid_volunteer(bravery: float, tune: Dictionary = {}) -> bool:
+	return not is_raid_timid(bravery, tune)
+
+
+static func count_raid_volunteers(braveries: Array, tune: Dictionary = {}) -> int:
+	var n: int = 0
+	for v in braveries:
+		if is_raid_volunteer(float(v), tune):
+			n += 1
+	return n
 
 
 static func _pick_blood_target(

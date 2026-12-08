@@ -808,14 +808,20 @@ func _try_begin_record_raid() -> void:
 	var living_home: int = _record_home_fighters()
 	var guard_home: int = mini(2, living_home)
 	_refresh_stamped_rival()
+	_refresh_raid_aggression_from_bravery()
+	var sendable_home: int = mini(
+		maxi(0, living_home - guard_home),
+		_count_raid_volunteers_free()
+	)
 	var picked: Dictionary = RaidMotivePickerScript.pick({
 		"living_fighters": living_home,
-		"sendable": maxi(0, living_home - guard_home),
+		"sendable": sendable_home,
 		"cooldown_ok": true,
 		"hunting": false,
 		"neighbors": neighbors,
 		"food_days": float(clan_metrics.get("food_days_buffer", 0.0)),
 		"morale": float(clan_metrics.get("morale", 50.0)),
+		"temper": raid_temper,
 		"tune": _raid_tune_snapshot(),
 		"feud_lines": _feud_lines.duplicate(true),
 		"stamped_rival": _stamped_rival,
@@ -3360,8 +3366,9 @@ var raid_intent: Dictionary = {
 }
 var _last_raid_time: float = -RAID_COOLDOWN  # Allow immediate first raid
 var _raid_pressure: float = 0.0  # Legacy debug scalar; motive picker replaces score.
-## -1 peaceful … +1 warlike; traits write later.
+## -1 peaceful … +1 warlike. Derived from fighter Bravery (locks §4); not a hand-tuned stub.
 var raid_temper: float = 0.0
+var _raid_bravery_log_sig: String = ""
 var _raid_tuning_override: Dictionary = {}
 ## Legacy wrongs list (kept in sync for logs / soft migrate). Pressure lives on feud lines.
 var _raid_wrongs: Array = []  # {enemy, kind, at, stole_goal?}
@@ -3466,10 +3473,16 @@ func _evaluate_raid_opportunity() -> void:
 		_log_raid_decision_skip("short_handed", "living=%d need=%d" % [living_fighters, MIN_RAID_PARTY_SIZE + 1])
 		return
 
+	_refresh_raid_aggression_from_bravery()
 	var defender_quota: int = get_defender_quota()
 	var available_for_raid: int = living_fighters - defender_quota
+	var volunteer_free: int = _count_raid_volunteers_free()
+	available_for_raid = mini(available_for_raid, volunteer_free)
 	if available_for_raid < MIN_RAID_PARTY_SIZE:
-		_log_raid_decision_skip("short_handed", "free=%d need=%d" % [available_for_raid, MIN_RAID_PARTY_SIZE])
+		_log_raid_decision_skip(
+			"short_handed",
+			"free=%d volunteers=%d need=%d" % [living_fighters - defender_quota, volunteer_free, MIN_RAID_PARTY_SIZE]
+		)
 		return
 
 	var pick_ctx: Dictionary = _build_raid_pick_context(current_time)
@@ -3519,10 +3532,70 @@ func _raid_tune_snapshot() -> Dictionary:
 	return snap
 
 
+func _refresh_raid_aggression_from_bravery() -> void:
+	## Clan aggression = mean fighter Bravery, tilted by leader (locks §4).
+	var tune: Dictionary = _raid_tune_snapshot()
+	var values: Array = []
+	var bold_n: int = 0
+	var timid_n: int = 0
+	var leader_b: float = -1.0
+	var owner: Node = null
+	if territory and territory.get("owner_npc") != null and is_instance_valid(territory.get("owner_npc")):
+		owner = territory.get("owner_npc")
+	for n in cavemen:
+		if not is_instance_valid(n):
+			continue
+		var nt: String = str(n.get("npc_type")) if n.get("npc_type") != null else ""
+		if nt != "caveman" and nt != "clansman":
+			continue
+		if n.has_method("is_dead") and n.is_dead():
+			continue
+		var b: float = WeaponUseScript.bravery_of(n)
+		values.append(b)
+		if RaidMotivePickerScript.is_raid_bold(b, tune):
+			bold_n += 1
+		elif RaidMotivePickerScript.is_raid_timid(b, tune):
+			timid_n += 1
+		if owner != null and n == owner:
+			leader_b = b
+	raid_temper = RaidMotivePickerScript.aggression_from_braveries(values, leader_b, tune)
+	var sendable_n: int = RaidMotivePickerScript.count_raid_volunteers(values, tune)
+	var sig: String = "%.2f|%d|%d|%d" % [raid_temper, bold_n, timid_n, sendable_n]
+	if sig == _raid_bravery_log_sig:
+		return
+	_raid_bravery_log_sig = sig
+	var line: String = "RAID_BRAVERY clan=%s aggression=%.2f bold=%d timid=%d volunteers=%d" % [
+		clan_name, raid_temper, bold_n, timid_n, sendable_n
+	]
+	print(line)
+	_notify_main_blood_proof(line)
+
+
+func _count_raid_volunteers_free() -> int:
+	## Free fighters who are not timid (mid + bold may march).
+	var tune: Dictionary = _raid_tune_snapshot()
+	var n: int = 0
+	for c in cavemen:
+		if not is_instance_valid(c):
+			continue
+		var nt: String = str(c.get("npc_type")) if c.get("npc_type") != null else ""
+		if nt != "caveman" and nt != "clansman":
+			continue
+		if c.has_method("is_dead") and c.is_dead():
+			continue
+		if territory and c in territory.assigned_defenders:
+			continue
+		var b: float = WeaponUseScript.bravery_of(c)
+		if RaidMotivePickerScript.is_raid_volunteer(b, tune):
+			n += 1
+	return n
+
+
 func _build_raid_pick_context(now: float) -> Dictionary:
+	_refresh_raid_aggression_from_bravery()
 	var living: int = _living_clan_fighters()
 	var defender_quota: int = get_defender_quota()
-	var sendable: int = maxi(0, living - defender_quota)
+	var sendable: int = mini(maxi(0, living - defender_quota), _count_raid_volunteers_free())
 	var rows: Array = []
 	if territory:
 		for enemy_claim in get_neighbor_claims():
@@ -3931,11 +4004,14 @@ func _start_raid(target: Node, why: String = "", goal: String = "") -> void:
 		living_now = _living_clan_fighters()
 		if living_now < MIN_RAID_PARTY_SIZE:
 			living_now = _count_living_fighters_in_tree()
+	_refresh_raid_aggression_from_bravery()
+	var volunteer_free: int = _count_raid_volunteers_free()
 	var raider_quota: int = mini(MAX_RAID_PARTY_SIZE, living_now - defender_quota)
+	raider_quota = mini(raider_quota, volunteer_free)
 	
 	if raider_quota < MIN_RAID_PARTY_SIZE:
-		print("⚔️ ClanBrain %s: Not enough fighters for raid (need %d, have %d available living=%d quota=%d)" % [
-			clan_name, MIN_RAID_PARTY_SIZE, raider_quota, living_now, defender_quota
+		print("⚔️ ClanBrain %s: Not enough fighters for raid (need %d, have %d available living=%d quota=%d volunteers=%d)" % [
+			clan_name, MIN_RAID_PARTY_SIZE, raider_quota, living_now, defender_quota, volunteer_free
 		])
 		return
 
@@ -4461,9 +4537,10 @@ func _split_party_roles(candidates: Array, max_count: int) -> Dictionary:
 
 
 func _form_raid_party(max_raiders: int) -> void:
-	"""Clan leader leads when he is free. Other men follow. One man does not start a raid."""
+	"""Clan leader leads when he is free. Bold men march; timid stay home (locks §4)."""
 	if not territory:
 		return
+	var tune: Dictionary = _raid_tune_snapshot()
 	var reserve_n: int = maxi(get_defender_quota(), cavemen.size() / 3)
 	var candidates: Array = []
 	for n in cavemen:
@@ -4482,6 +4559,10 @@ func _form_raid_party(max_raiders: int) -> void:
 	if owner != null and candidates.has(owner):
 		leader = owner
 	elif not candidates.is_empty():
+		## Prefer the boldest free man when the owner is not free.
+		candidates.sort_custom(func(a: Node, b: Node) -> bool:
+			return WeaponUseScript.bravery_of(a) > WeaponUseScript.bravery_of(b)
+		)
 		leader = candidates[0]
 	if leader == null or not is_instance_valid(leader):
 		return
@@ -4490,21 +4571,41 @@ func _form_raid_party(max_raiders: int) -> void:
 		if n == leader:
 			continue
 		follower_pool.append(n)
+	## Timid first → home guard; bold march.
 	follower_pool.sort_custom(func(a: Node, b: Node) -> bool:
-		var da: float = territory.global_position.distance_to(a.global_position)
-		var db: float = territory.global_position.distance_to(b.global_position)
-		return da > db
+		return WeaponUseScript.bravery_of(a) < WeaponUseScript.bravery_of(b)
 	)
+	var max_home: int = maxi(0, follower_pool.size() - (MIN_RAID_PARTY_SIZE - 1))
+	var home_skip: int = 0
+	for i in range(follower_pool.size()):
+		if home_skip >= max_home:
+			break
+		var nb: float = WeaponUseScript.bravery_of(follower_pool[i])
+		if RaidMotivePickerScript.is_raid_timid(nb, tune):
+			home_skip += 1
+		elif home_skip < reserve_n:
+			home_skip += 1
+		else:
+			break
 	var home_names: PackedStringArray = PackedStringArray()
-	var home_skip: int = mini(reserve_n, maxi(0, follower_pool.size() - (MIN_RAID_PARTY_SIZE - 1)))
 	for i in range(home_skip):
 		home_names.append(str(follower_pool[i].get("npc_name")))
+	var march_pool: Array = []
+	for i in range(home_skip, follower_pool.size()):
+		var m: Node = follower_pool[i]
+		if RaidMotivePickerScript.is_raid_timid(WeaponUseScript.bravery_of(m), tune):
+			home_names.append(str(m.get("npc_name")))
+			continue
+		march_pool.append(m)
+	march_pool.sort_custom(func(a: Node, b: Node) -> bool:
+		return WeaponUseScript.bravery_of(a) > WeaponUseScript.bravery_of(b)
+	)
 	var followers: Array = []
 	var cap: int = maxi(0, mini(max_raiders, candidates.size()) - 1)
-	for i in range(home_skip, follower_pool.size()):
+	for m2 in march_pool:
 		if followers.size() >= cap:
 			break
-		followers.append(follower_pool[i])
+		followers.append(m2)
 	if followers.is_empty():
 		return
 	territory.set_meta("raid_party_leader", leader)
