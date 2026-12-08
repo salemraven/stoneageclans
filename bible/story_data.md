@@ -203,6 +203,8 @@ While a grudge is open, first contact is a straight fight (already locked).
 
 This list is the player's memory of enemies. It is not a diary of their camp.
 
+**Overhead names (locked 2026-12-08):** when a fighter appears in the world and your clan has **story reason** to know them (feud death pairs, stamped rival clan, raid beat, killer fact), show their **personal name** above the sprite — in addition to the clan screen list. Not a diary for every AI walking by.
+
 **Strongest per category.** Memories of the same kind do not pile up. Killed is one category. Stole is another. A joke, a wound, and a death are different categories. Inside one category, only the strongest memory is kept. A second, weaker death does not take another slot. This is the same idea as the rivalry list: the deed-doers, not every person who walked past. Raid pressure can still have more than one open deed. The rules for when blood or theft clears stay in [raid.md](raid.md). The story and the face use the strongest memory in that category.
 
 ---

@@ -17,6 +17,8 @@ Clan women reproduce with male cavemen (or the player) inside a land claim. Babi
 4. When timer hits 0, `main._spawn_baby()` spawns a baby NPC at the land claim center.
 5. `BabyGrowthComponent` ages the baby; after the growth timer the baby becomes a **clansman** (today). **Planned:** sex at birth → clanswoman or clansman.
 
+**Baby feeding (locked 2026-12-08):** babies depend on **mother/hut + claim pantry**, tied to the **famine ladder** (weaken/die with starvation). Not timer-only — [director_locks_2026_10.md](director_locks_2026_10.md) §3.
+
 ---
 
 ## Baby cap (dynamic per clan)
