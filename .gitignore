@@ -19,6 +19,9 @@ game_*.txt
 # Playtest reporter handoff (run_playtest.ps1)
 Tests/.playtest_reporter_path.txt
 
+# Local Cursor layout snapshots (never commit SQLite workspace state)
+backups/cursor_archived/workspace-state-*/
+
 # Cursor / local IDE — ignore cache; keep project rules and skills in repo (Cloud Agents)
 .cursor/*
 !.cursor/rules/
