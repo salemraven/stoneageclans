@@ -67,6 +67,8 @@ var raid_odds_win_full_ratio: float = 1.5
 var raid_odds_feud_tip: float = 0.12
 var raid_odds_shame_meet_factor: float = 0.65
 var raid_odds_low_morale: float = 30.0
+var raid_feud_shame_morale: float = -15.0
+var raid_feud_embolden_morale: float = 10.0
 
 
 func _ready() -> void:
@@ -177,6 +179,8 @@ func get_raid_tune_snapshot() -> Dictionary:
 		"raid_odds_feud_tip": maxf(raid_odds_feud_tip, 0.0),
 		"raid_odds_shame_meet_factor": clampf(raid_odds_shame_meet_factor, 0.1, 1.0),
 		"raid_odds_low_morale": raid_odds_low_morale,
+		"raid_feud_shame_morale": raid_feud_shame_morale,
+		"raid_feud_embolden_morale": raid_feud_embolden_morale,
 	}
 
 

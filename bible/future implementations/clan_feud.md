@@ -1,6 +1,6 @@
 # Clan feud (future)
 
-**Status:** Decisions from the director on **2026-11-04**, including the grill that day. Not built. The raid-pressure rules in [raid.md](../raid.md) still decide when a march is allowed. This file is the score between two clans, and how it shows on the clan screen.
+**Status:** Decisions from the director on **2026-11-04**, including the grill that day. **Brain data built** (`scripts/ai/clan_feud.gd`, ClanBrain feud lines, stamped rival, until-answered blood/theft, shame/embolden morale on answer). Clan-screen layout and rival fighter icon still pending. The raid-pressure rules in [raid.md](../raid.md) still decide when a march is allowed. This file is the score between two clans, and how it shows on the clan screen.
 **Locks:** [director_locks_2026_10.md](../director_locks_2026_10.md) §11.
 
 This is the nemesis idea, at clan scale. The famous version is the orc captains in *Shadow of Mordor* and *Shadow of War*: a named enemy remembers the last fight, climbs rank when he beats you, and throws that history at you later. Here the **clan** is that character. One man does not level up, come back from the dead, or remember “I killed you.”

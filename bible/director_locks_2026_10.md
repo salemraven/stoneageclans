@@ -177,7 +177,7 @@ Full spec: [the_land.md](the_land.md). Zone map: [environment_goal.md](environme
 
 ## 11. Clan feuds (2026-11-04)
 
-The rival is a clan. This is the nemesis idea without a man who levels up or returns from the dead. Full note: [future implementations/clan_feud.md](future%20implementations/clan_feud.md). Not built.
+The rival is a clan. This is the nemesis idea without a man who levels up or returns from the dead. Full note: [future implementations/clan_feud.md](future%20implementations/clan_feud.md). **Feud lines / stamped rival / until-answered grudges: built** (`clan_feud.gd`, ClanBrain). Clan-screen UI and rival icon art still pending.
 
 - Each clan brain stores one feud line per neighbor: kill counts both ways, the last **3** death pairs, and whether blood or theft is still open. Older pairs drop. Counts stay. This is the rival mark. It is not an AI diary.
 - The worst open score is the one **stamped rival** on the clan screen. Score means their kills of us minus our kills of them.

@@ -4,6 +4,7 @@ extends SceneTree
 ## godot --headless --path . --script res://tools/raid_motive_verify.gd
 
 const Picker = preload("res://scripts/ai/raid_motive_picker.gd")
+const Feud = preload("res://scripts/ai/clan_feud.gd")
 
 func _init() -> void:
 	call_deferred("_run")
@@ -379,6 +380,134 @@ func _run() -> void:
 			print("RAID_MOTIVE no_direct_herd ok=yes")
 	else:
 		print("RAID_MOTIVE no_direct_herd ok=yes")
+
+	# --- Feud / grudges until answered (step 2) ---
+	# Old timer must NOT clear blood (grudge from hours ago still marches).
+	var old_blood: Dictionary = Picker.pick({
+		"living_fighters": 8,
+		"sendable": 6,
+		"food_days": 5.0,
+		"morale": 80.0,
+		"temper": 0.0,
+		"neighbors": [{"claim": null, "clan": "OLD", "distance": 100.0, "their_fighters": 4}],
+		"wrongs": [{"enemy": "OLD", "kind": Picker.KIND_KILLED, "at": now - 99999.0}],
+		"last_quiet_at": 0.0,
+		"now": now,
+		"tune": tune,
+		"alert": false,
+		"hunting": false,
+		"cooldown_ok": true,
+		"trade_blocked": false,
+	})
+	if not old_blood.get("ok") or str(old_blood.get("why")) != Picker.WHY_BLOOD:
+		failed += 1
+		print("RAID_MOTIVE blood_no_timer ok=no")
+	else:
+		print("RAID_MOTIVE blood_no_timer ok=yes")
+
+	# Worst open score among beatable bloods (not most-recent wrong).
+	var feud_lines: Dictionary = {}
+	feud_lines = Feud.open_blood(feud_lines, "MILD", 100.0)
+	feud_lines = Feud.record_death_pair(feud_lines, "MILD", "a", "b", 100.0, false)
+	feud_lines = Feud.open_blood(feud_lines, "WORST", 200.0)
+	feud_lines = Feud.record_death_pair(feud_lines, "WORST", "c", "d", 200.0, false)
+	feud_lines = Feud.record_death_pair(feud_lines, "WORST", "e", "f", 210.0, false)
+	feud_lines = Feud.record_death_pair(feud_lines, "WORST", "g", "h", 220.0, false)
+	## WORST score = 3, MILD = 1
+	if Feud.score(Feud.get_line(feud_lines, "WORST")) <= Feud.score(Feud.get_line(feud_lines, "MILD")):
+		failed += 1
+		print("RAID_MOTIVE feud_score ok=no")
+	else:
+		print("RAID_MOTIVE feud_score ok=yes")
+	if Feud.stamped_rival(feud_lines) != "WORST":
+		failed += 1
+		print("RAID_MOTIVE stamped ok=no rival=%s" % Feud.stamped_rival(feud_lines))
+	else:
+		print("RAID_MOTIVE stamped ok=yes")
+
+	var worst_pick: Dictionary = Picker.pick({
+		"living_fighters": 8,
+		"sendable": 6,
+		"food_days": 5.0,
+		"morale": 80.0,
+		"temper": 0.0,
+		"neighbors": [
+			{"claim": null, "clan": "MILD", "distance": 50.0, "their_fighters": 3},
+			{"claim": null, "clan": "WORST", "distance": 80.0, "their_fighters": 4},
+		],
+		"feud_lines": feud_lines,
+		"stamped_rival": "WORST",
+		"last_quiet_at": 0.0,
+		"now": now,
+		"tune": tune,
+		"alert": false,
+		"hunting": false,
+		"cooldown_ok": true,
+		"trade_blocked": false,
+	})
+	if not worst_pick.get("ok") or str(worst_pick.get("target_clan")) != "WORST":
+		failed += 1
+		print("RAID_MOTIVE worst_blood ok=no clan=%s" % str(worst_pick.get("target_clan", "?")))
+	else:
+		print("RAID_MOTIVE worst_blood ok=yes")
+
+	# Stamped rival fails odds → march a different beatable blood, not suicide.
+	var skip_stamp: Dictionary = Picker.pick({
+		"living_fighters": 8,
+		"sendable": 6,
+		"food_days": 5.0,
+		"morale": 80.0,
+		"temper": 0.0,
+		"neighbors": [
+			{"claim": null, "clan": "MILD", "distance": 50.0, "their_fighters": 3},
+			{"claim": null, "clan": "WORST", "distance": 80.0, "their_fighters": 40},
+		],
+		"feud_lines": feud_lines,
+		"stamped_rival": "WORST",
+		"last_quiet_at": 0.0,
+		"now": now,
+		"tune": tune,
+		"alert": false,
+		"hunting": false,
+		"cooldown_ok": true,
+		"trade_blocked": false,
+	})
+	if not skip_stamp.get("ok") or str(skip_stamp.get("target_clan")) != "MILD":
+		failed += 1
+		print("RAID_MOTIVE skip_stamp_suicide ok=no clan=%s" % str(skip_stamp.get("target_clan", skip_stamp.get("skip", "?"))))
+	else:
+		print("RAID_MOTIVE skip_stamp_suicide ok=yes")
+
+	# Answer oldest blood (not the stamped one if older differs).
+	var ans_lines: Dictionary = {}
+	ans_lines = Feud.open_blood(ans_lines, "OLD", 10.0)
+	ans_lines = Feud.open_blood(ans_lines, "NEW", 90.0)
+	ans_lines = Feud.record_death_pair(ans_lines, "NEW", "x", "y", 90.0, false)
+	ans_lines = Feud.record_death_pair(ans_lines, "NEW", "x2", "y2", 91.0, false)
+	var answered: Dictionary = Feud.answer_oldest_blood(ans_lines)
+	if not bool(answered.get("answered")) or str(answered.get("clan")) != "OLD":
+		failed += 1
+		print("RAID_MOTIVE answer_oldest ok=no clan=%s" % str(answered.get("clan")))
+	else:
+		print("RAID_MOTIVE answer_oldest ok=yes")
+	if bool(Feud.get_line(answered.get("lines", {}), "OLD").get("blood_open", true)):
+		failed += 1
+		print("RAID_MOTIVE answer_cleared ok=no")
+	else:
+		print("RAID_MOTIVE answer_cleared ok=yes")
+
+	# Death pairs keep last 3; counts stay.
+	var pair_lines: Dictionary = {}
+	for i in range(5):
+		pair_lines = Feud.record_death_pair(pair_lines, "R", "v%d" % i, "k%d" % i, float(i), false)
+	var pairs: Array = Feud.get_line(pair_lines, "R").get("death_pairs", [])
+	if pairs.size() != 3 or int(Feud.get_line(pair_lines, "R").get("kills_by_them", 0)) != 5:
+		failed += 1
+		print("RAID_MOTIVE death_pairs ok=no n=%d kills=%d" % [
+			pairs.size(), int(Feud.get_line(pair_lines, "R").get("kills_by_them", 0))
+		])
+	else:
+		print("RAID_MOTIVE death_pairs ok=yes")
 
 	if failed > 0:
 		push_error("RAID_MOTIVE failed %d" % failed)

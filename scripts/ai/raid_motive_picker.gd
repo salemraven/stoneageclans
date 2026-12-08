@@ -3,6 +3,8 @@ class_name RaidMotivePicker
 
 ## Pure raid motive + goal selection (no scene). See bible/raid.md § Next raid.
 
+const ClanFeudScript = preload("res://scripts/ai/clan_feud.gd")
+
 const WHY_BLOOD := "blood"
 const WHY_THEFT := "theft"
 const WHY_FOOD := "food"
@@ -19,7 +21,10 @@ const KIND_STOLE := "stole"
 
 const DEFAULT_TUNE := {
 	"raid_hunger_days": 1.0,
+	## Retired for pressure expiry (grudges stay until answered). Kept so old snapshots don't break.
 	"raid_grudge_sec": 600.0,
+	"raid_feud_shame_morale": -15.0,
+	"raid_feud_embolden_morale": 10.0,
 	"raid_restless_quiet_sec": 300.0,
 	"raid_restless_quiet_warlike_sec": 120.0,
 	"raid_restless_morale": 70.0,
@@ -84,18 +89,22 @@ static func pick(ctx: Dictionary) -> Dictionary:
 	var temper: float = float(ctx.get("temper", 0.0))
 	var now: float = float(ctx.get("now", 0.0))
 	var food_days: float = float(ctx.get("food_days", 99.0))
-	var wrongs: Array = ctx.get("wrongs", []) as Array
+	var feud_lines: Dictionary = _feud_lines_from_ctx(ctx)
 	var last_quiet: float = float(ctx.get("last_quiet_at", 0.0))
-	var grudge_sec: float = float(tune_value(tune, "raid_grudge_sec"))
+	var stamped: String = str(ctx.get("stamped_rival", ""))
+	if stamped == "":
+		stamped = ClanFeudScript.stamped_rival(feud_lines)
 
 	## Odds gate replaces the blunt "never larger" skip. Bigger camps can pass when weak /
 	## shamed / short of home defenders; long marches and suicide fights still fail.
+	## Open blood/theft (or stamped rival) tips close calls only.
 	var legal: Array = []
 	var any_hard_fail: bool = false
 	for n in neighbors:
 		if n is not Dictionary:
 			continue
-		var feud_tip: bool = _neighbor_has_open_wrong(wrongs, str(n.get("clan", "")), grudge_sec, now)
+		var clan_id: String = str(n.get("clan", ""))
+		var feud_tip: bool = ClanFeudScript.neighbor_has_open_wrong(feud_lines, clan_id) or clan_id == stamped
 		var gate: Dictionary = evaluate_odds_gate(ctx, n, tune, feud_tip)
 		if bool(gate.get("ok", false)):
 			legal.append(n)
@@ -108,9 +117,9 @@ static func pick(ctx: Dictionary) -> Dictionary:
 			detail += " hard"
 		return {"ok": false, "skip": "bad_odds", "detail": detail}
 
-	# 1 blood
+	# 1 blood — worst open score among beatable neighbors (not timer; not most-recent wrong)
 	if morale >= motive_min:
-		var blood: Dictionary = _pick_grudge_target(ctx, wrongs, KIND_KILLED, grudge_sec, now, neighbors, tune)
+		var blood: Dictionary = _pick_blood_target(ctx, feud_lines, neighbors, tune)
 		if blood.get("ok", false):
 			return {
 				"ok": true,
@@ -120,9 +129,9 @@ static func pick(ctx: Dictionary) -> Dictionary:
 				"target_clan": blood.get("target_clan", ""),
 			}
 
-	# 2 theft
+	# 2 theft — open until answered; no timer expiry
 	if morale >= motive_min:
-		var theft: Dictionary = _pick_grudge_target(ctx, wrongs, KIND_STOLE, grudge_sec, now, neighbors, tune)
+		var theft: Dictionary = _pick_theft_target(ctx, feud_lines, neighbors, tune)
 		if theft.get("ok", false):
 			var g: String = str(theft.get("goal", GOAL_TAKE_WOMEN))
 			var trow: Dictionary = _neighbor_row_for_clan(neighbors, str(theft.get("target_clan", "")))
@@ -283,24 +292,29 @@ static func _opportunity_score(
 	return clampf(opp, 0.0, 1.0)
 
 
-static func _neighbor_has_open_wrong(
-	wrongs: Array,
-	clan: String,
-	grudge_sec: float,
-	now: float
-) -> bool:
-	if clan == "":
-		return false
+static func _feud_lines_from_ctx(ctx: Dictionary) -> Dictionary:
+	var raw: Variant = ctx.get("feud_lines", {})
+	if raw is Dictionary and not (raw as Dictionary).is_empty():
+		return raw
+	## Soft migrate: old wrongs arrays (no timer) → temporary feud lines for this pick.
+	var wrongs: Array = ctx.get("wrongs", []) as Array
+	if wrongs.is_empty():
+		return {}
+	var lines: Dictionary = {}
 	for w in wrongs:
 		if w is not Dictionary:
 			continue
-		if str(w.get("enemy", "")) != clan:
+		var enemy: String = str(w.get("enemy", ""))
+		if enemy == "":
 			continue
+		var kind: String = str(w.get("kind", ""))
 		var at: float = float(w.get("at", 0.0))
-		if now - at > grudge_sec:
-			continue
-		return true
-	return false
+		if kind == KIND_KILLED:
+			lines = ClanFeudScript.open_blood(lines, enemy, at)
+		elif kind == KIND_STOLE:
+			var goal: String = str(w.get("stole_goal", w.get("goal", GOAL_TAKE_WOMEN)))
+			lines = ClanFeudScript.open_theft(lines, enemy, at, goal)
+	return lines
 
 
 static func _temper_peaceful(temper: float) -> bool:
@@ -311,48 +325,83 @@ static func _temper_warlike(temper: float) -> bool:
 	return temper >= 0.5
 
 
-static func _pick_grudge_target(
+static func _pick_blood_target(
 	ctx: Dictionary,
-	wrongs: Array,
-	kind: String,
-	grudge_sec: float,
-	now: float,
+	feud_lines: Dictionary,
 	neighbors: Array,
 	tune: Dictionary
 ) -> Dictionary:
-	var best_at: float = -INF
-	var best_clan: String = ""
-	var best_goal: String = GOAL_TAKE_WOMEN
-	for w in wrongs:
-		if w is not Dictionary:
-			continue
-		if str(w.get("kind", "")) != kind:
-			continue
-		var at: float = float(w.get("at", 0.0))
-		if now - at > grudge_sec:
-			continue
-		var enemy: String = str(w.get("enemy", ""))
-		if enemy == "":
-			continue
-		if at > best_at:
-			best_at = at
-			best_clan = enemy
-			if w.has("goal"):
-				best_goal = str(w.get("goal"))
-			elif kind == KIND_STOLE:
-				best_goal = str(w.get("stole_goal", GOAL_TAKE_WOMEN))
-	if best_clan == "":
-		return {"ok": false}
+	## March the worst open score among neighbors that pass the odds gate.
+	## If the stamped rival fails the gate, skip them — do not suicide.
+	var beatable: Array = []
 	for n in neighbors:
 		if n is not Dictionary:
 			continue
-		if str(n.get("clan", "")) != best_clan:
+		var clan: String = str(n.get("clan", ""))
+		var line: Dictionary = ClanFeudScript.get_line(feud_lines, clan)
+		if not bool(line.get("blood_open", false)):
 			continue
-		## Feud tips a close call; it never overrides a hard unwinnable fight.
 		var gate: Dictionary = evaluate_odds_gate(ctx, n, tune, true)
+		if bool(gate.get("ok", false)):
+			beatable.append(clan)
+	var chosen: String = ClanFeudScript.pick_worst_beatable_blood(feud_lines, beatable)
+	if chosen == "":
+		return {"ok": false}
+	var row: Dictionary = _neighbor_row_for_clan(neighbors, chosen)
+	if row.is_empty():
+		return {"ok": false}
+	return {"ok": true, "target": row.get("claim"), "target_clan": chosen, "goal": GOAL_WEAKEN}
+
+
+static func _pick_theft_target(
+	ctx: Dictionary,
+	feud_lines: Dictionary,
+	neighbors: Array,
+	tune: Dictionary
+) -> Dictionary:
+	## Prefer stamped rival if they hold an open theft; else oldest open theft that passes odds.
+	var stamped: String = str(ctx.get("stamped_rival", ""))
+	if stamped == "":
+		stamped = ClanFeudScript.stamped_rival(feud_lines)
+	var candidates: Array = ClanFeudScript.open_theft_clans(feud_lines)
+	if candidates.is_empty():
+		return {"ok": false}
+	## Prefer stamped rival, then oldest open theft.
+	var ordered: Array = []
+	if stamped != "" and candidates.has(stamped):
+		ordered.append(stamped)
+	var rest: Array = []
+	for clan_key in candidates:
+		var clan: String = str(clan_key)
+		if clan == stamped:
+			continue
+		rest.append(clan)
+	## Oldest theft_at first among the rest.
+	while not rest.is_empty():
+		var oldest_i: int = 0
+		var oldest_at: float = float(
+			ClanFeudScript.get_line(feud_lines, str(rest[0])).get("theft_at", 0.0)
+		)
+		for i in range(1, rest.size()):
+			var at_i: float = float(
+				ClanFeudScript.get_line(feud_lines, str(rest[i])).get("theft_at", 0.0)
+			)
+			if at_i < oldest_at:
+				oldest_at = at_i
+				oldest_i = i
+		ordered.append(str(rest[oldest_i]))
+		rest.remove_at(oldest_i)
+	for clan_key in ordered:
+		var clan: String = str(clan_key)
+		var row: Dictionary = _neighbor_row_for_clan(neighbors, clan)
+		if row.is_empty():
+			continue
+		var gate: Dictionary = evaluate_odds_gate(ctx, row, tune, true)
 		if not bool(gate.get("ok", false)):
-			return {"ok": false}
-		return {"ok": true, "target": n.get("claim"), "target_clan": best_clan, "goal": best_goal}
+			continue
+		var line: Dictionary = ClanFeudScript.get_line(feud_lines, clan)
+		var goal: String = str(line.get("theft_goal", GOAL_TAKE_WOMEN))
+		return {"ok": true, "target": row.get("claim"), "target_clan": clan, "goal": goal}
 	return {"ok": false}
 
 

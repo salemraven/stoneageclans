@@ -3,8 +3,8 @@
 **Status:** NPC raids use motive + goal evaluation (`raid_motive_picker.gd`, `clan_brain.gd`). Score-based start is **removed.**  
 **Last Updated:** 2026-11-04  
 **Locked (2026-10-13, refined 2026-11-04); odds gate built:** there is no blunt “more men than us, never raid” rule. A bigger camp can be hit when the odds look good. A march still starts only when the brain thinks it can win (opportunity, distance, winnability) via `RaidMotivePicker.evaluate_odds_gate`. How often a clan raids comes from its fighters' **bravery and aggression** (replaces `raid_temper` — still pending). Raiders break off when the party's nerve breaks. Details: [director_locks_2026_10.md](director_locks_2026_10.md) §3, §4, and §11.  
-**Grudge expiry (2026-10-31):** blood and theft no longer expire on a timer. They stay open until answered. The names that outlive the pressure live in [story_data.md](story_data.md) §8. The 60-second gap between raids is unchanged. *(Picker still uses `raid_grudge_sec` timer until that step ships.)*  
-**Feud target (2026-11-04):** if several bloods are open, march on the worst kill score among neighbors they can beat. One death still answers the oldest blood. [director_locks_2026_10.md](director_locks_2026_10.md) §11. *(Worst-score pick still pending; gate already blocks suicide marches.)*  
+**Grudge expiry (2026-10-31, code shipped):** blood and theft no longer expire on a timer. They stay open until answered (`ClanFeud` lines on ClanBrain). The names that outlive the pressure live in [story_data.md](story_data.md) §8. The 60-second gap between raids is unchanged.  
+**Feud target (2026-11-04, code shipped):** if several bloods are open, march on the worst kill score among neighbors they can beat. One death still answers the oldest blood. Stamped rival = worst open score. [director_locks_2026_10.md](director_locks_2026_10.md) §11.  
 **Odds gate (2026-11-04, code shipped):** the brain starts a raid or a blood feud only when it thinks it can win. Opportunity, distance, and winnability weigh more than the feud. A rival can tip a close call. A rival cannot force a suicide march. Blunt `outnumbered` skip is retired (`bad_odds` when nobody passes). The old score table stays retired. Cutoff knobs live in `DEFAULT_TUNE` / ClanBrainTuningConfig — measure in play.  
 **Related:** `bible/hunting.md`, `bible/trade.md` (neighbor list is the road; trade is not built), [story_data.md](story_data.md)
 
@@ -72,7 +72,7 @@ Clan morale under 30 still calls off a raid that has already started.
 | 4 | `thin` | We are not hungry. Morale is at least 50. A listed neighbor has half our living fighters or fewer. | That thin camp (must also pass the odds gate), for **our** sharpest need (women short of Living Hut slots, else animals short of Animal pen slots, else food) if they can supply it. Else `no_prize`. |
 | 5 | `restless` | Pantry has at least 3 days. Morale is at least 70. A long quiet stretch with no fight and no march. | Closest listed neighbor who passes the odds gate. |
 
-Blood and theft remember a clan name, a kind (`killed` or `stole`), and a time. The player-facing names of the deed-doers, kept after this pressure clears, are a rival mark in [story_data.md](story_data.md) §8. Restless reads the last time we fought or marched. Nothing else is a score.
+Blood and theft live on per-neighbor **feud lines** (`scripts/ai/clan_feud.gd`): open flags, kill counts both ways, last **3** death pairs. They do not expire on a timer. The player-facing names of the deed-doers, kept after this pressure clears, are a rival mark in [story_data.md](story_data.md) §8. Restless reads the last time we fought or marched. The **score** is their kills of us minus our kills of them; the worst open score is the stamped rival.
 
 **Answered (2026-10-31).** Several deeds can be open. Names remain after the pressure clears.
 
