@@ -1,0 +1,35 @@
+{
+	"folders": [
+		{
+			"name": "Stone Age Clans",
+			"path": "."
+		}
+	],
+	"settings": {
+		"workbench.colorTheme": "Cursor Dark",
+		"window.autoDetectColorScheme": false,
+		"godotTools.editorPath.godot4": "/Applications/Godot.app/Contents/MacOS/Godot",
+		"godotTools.lsp.headless": true,
+		"godotTools.lsp.autoReconnect.enabled": true,
+		"godotTools.editor.revealTerminal": false,
+		"files.watcherExclude": {
+			"**/.godot/**": true,
+			"**/import/**": true
+		},
+		"search.exclude": {
+			"**/.godot": true,
+			"**/.import": true
+		},
+		"[gdscript]": {
+			"editor.tabSize": 4
+		},
+		"[gdshader]": {
+			"editor.tabSize": 4
+		}
+	},
+	"extensions": {
+		"recommendations": [
+			"geequlim.godot-tools"
+		]
+	}
+}

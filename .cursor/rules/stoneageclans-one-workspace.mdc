@@ -1,0 +1,11 @@
+---
+description: Single Cursor entry point for Stone Age Clans — no soc planning multi-root.
+alwaysApply: true
+---
+
+# One workspace
+
+- Game root: this repo (`project.godot` here).
+- Human opens **`stoneageclans.code-workspace`** only — not `soc planning` multi-root (archived under `backups/cursor_archived/`).
+- Routine work: **IDE** on this folder. Cloud/Agents home **Projects** are not the default for implementation.
+- Details: **`AGENTS.md`** at repo root.
