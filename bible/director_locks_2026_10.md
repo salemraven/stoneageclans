@@ -44,7 +44,7 @@ Already locked before this interview: one building per plot, no batch system, no
 | **How often a clan raids depends on its aggression.** Some clans never raid. See §4. | partial (`raid_temper` is a stub stuck at 0) |
 | **No protection for new camps.** A fresh camp can be raided. | built (nothing prevents it) |
 | **Flag wiped, player survives:** you keep playing as a **solo restart** (no clansmen on your roster). Former fighters use the **exile → fork-clan** pipeline (§13): slot check on the map, survival rolls; **at most one fork clan per wipe event** if a slot is open. They are no longer yours. | pending |
-| **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. | pending |
+| **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. **Player UX:** standoff choices appear **after H** and a party is forming — auto-resolve until then (Round 10b). | pending |
 | **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). | pending |
 | **Mammoth:** dangerous big prey that fights back and never hunts people. High reward. Taming is deferred. | partial |
 | **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | partial. `raid_joined` men currently never lose nerve from the nudge. |
@@ -82,7 +82,7 @@ Full spec: [story_data.md](story_data.md). The **2026-10-31** bullets replace th
 |------|------|
 | **Order:** story data and lineage records, then the **multiplayer foundation**, then daughters, wounds/medic and the tool chain. | n/a |
 | **Multiplayer shape: host-a-world.** One player hosts. A few friends join, each running **their own clan with their own flag** on a shared island with AI clans. | stubs only |
-| **Host quits (v1):** session **ends for everyone**. No migrate-host in v1. Optional autosave snapshot for the **host only** — not a shared cloud save (Round 7, 2026-12-07). | pending |
+| **Host quits (v1):** session **ends for everyone**. No migrate-host in v1. **No save files in v1 MP** — when the session ends, the world is gone for everyone (Round 10b, 2026-12-07). Host-only snapshot retired for v1. | pending |
 | **Human player cap (v1):** **no hard cap** — sim cost grows until the host kicks someone or performance hurts (Round 8, 2026-12-07). | pending |
 | **First MP map:** **authored island only** — do not ship first multiplayer foundation on the current procedural chunk map; wait for island Phase 5 ([island_map.md](island_map.md), [environment_goal.md](environment_goal.md)). | pending |
 | **Phase promoted now:** story-data logging. Everything else on the roadmap keeps its place. | n/a |
@@ -98,7 +98,7 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 
 1. **Derived stat formulas.** Eight cores are locked; coefficients for each derived stat are measured in play, not guessed. Fight state vs nerve bar wiring: [character_attributes.md](future%20implementations/character_attributes.md).
 2. **Tool chain.** Integrating slowly in code; recipes and durability spend not design-blocked this round (Round 7 defer, 2026-12-07).
-3. **Multiplayer details.** ~~Host quit, player cap, first map~~ → locked §6. Still open: **shared vs host-only saves** beyond host snapshot on quit.
+3. **Multiplayer details.** ~~Host quit, player cap, first map, v1 saves~~ → locked §6 (no save files v1).
 4. **Population-day gates.** Retired as **hard gates**; values reused as **ClanBrain soft staffing hints** only — §14.
 5. **Rival visual.** Clan-screen stamp is locked; **world icon** for stamped rival fighters is a good direction — art and rules TBD (Round 7 hold, 2026-12-07). See §11.
 6. **Party UI hub** → locked §15 (raid goals, standoff choices, formations). Round 10 grill still open on MP friend saves, Land AI rites, contentment UI, solo standoff UX.
@@ -111,10 +111,22 @@ Full spec: [party_ui.md](party_ui.md). Not built.
 |------|------|
 | **Party UI** is the **single player home** for war-band choices: horn → party type (**Follow / Raid / Hunt**), **formations and stances**, **raid goals** (four verbs), **first-contact standoff** actions when leading fighters, and **Break**. | pending |
 | Raid verbs and standoff are **not** primary right-click claim menus — claim menu stays stash/build/info. | pending |
+| **Standoff before a party:** **automatic** until the player blows **H** and starts a party — then Party UI standoff choices apply (Round 10b). | pending |
+
+## 16. The Land — player words + AI ceremonies (Round 10b–11, 2026-12-08)
+
+Full spec: [the_land.md](the_land.md) · §10 summary rows unchanged. **Ship when the authored island map + climate zones ship** — not on today’s procedural map.
+
+| Lock | Code |
+|------|------|
+| **Keep the system:** shamans run **ceremonies** at the shrine — spend real camp goods (grain, meat, feasts, etc.) so **weather and map events hurt less** and **wild food in your region bounces back sooner**. Ice age / big fronts still advance; ceremonies buy time and soften hits. | pending |
+| **Design terms (docs/code):** **Favor** = your clan’s bargain with the Land (your zone). **Listening** = whole-island “has anyone been praying?” — stacks from **all** clans’ ceremonies and **reduces severity** island-wide within a ceiling. Player UI may use plainer words later; ids can stay Favor/Listening. | pending |
+| **AI clans:** **Yes** — in **dormant** sim, AI camps with a **Shrine + staffed shaman** on the camp record run the **same abstract ceremonies** as off-screen raids ([dormancy.md](dormancy.md)). Player and AI both feed **Listening**; per-clan **Favor** stays hidden from other players. | pending |
+| **Until island map:** no climate/Favor/Listening in code — painted biomes only ([the_land.md](the_land.md) header). | built (climate off) |
 
 ## 9. Known risks
 
-- **No new-camp protection** plus multiplayer: a friend can hit a 2-person campfire in the first few minutes. Playtest it before changing it.
+- **No new-camp protection** plus multiplayer: a friend can hit a 2-person campfire in the first few minutes. **No host grace toggle in v1** — playtest raw (Round 10b).
 - **Multiplayer before wounds, daughters and tools:** the network layer must carry story records and hut conversion, so those systems should be built server-first.
 - **Odds gate, not a size shield:** a big camp is left alone when attacking it looks like a loss. A big camp that is weak, shamed, or empty of defenders can still be hit. Watch whether raids feel fair.
 - **Age re-tune:** changing the speed of ageing touches pregnancy, growth and the age display. Measure every one of them first.
@@ -178,6 +190,6 @@ Full pipeline: [clan_founding_and_exile.md](clan_founding_and_exile.md). Term: [
 | Lock | Code |
 |------|------|
 | **Combat fight/flight meter** (§4) is **not** happiness — only fights and standoffs in the moment. | partial |
-| **Per-clansman contentment** (player word: happiness): sim tick over time from hunger, losses, shame, wins, comfort at camp, etc. **Very low** = rising chance to **desert** → **wild caveman** → same exile/fork pipeline if clan slots allow ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Stacks with **famine ladder** forced desertion; does not replace it. | pending |
+| **Per-clansman contentment** (player word: happiness): sim tick over time from hunger, losses, shame, wins, comfort at camp, etc. **Very low** = rising chance to **desert** → **wild caveman** → same exile/fork pipeline if clan slots allow ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Stacks with **famine ladder** forced desertion; does not replace it. **UI:** bar or mood on **character sheet** + warning when desertion risk is high (Round 10b). | pending |
 | **Clan morale** on ClanBrain (shame/emboldened, raids) can nudge many men’s contentment at once; keep **personal** rolls for who actually leaves. | pending |
 | **Staffing:** retired **population / food-day gates** do **not** block buildings (claim tier only). **ClanBrain** may still read those old numbers as **soft weights** for gather vs defend vs search mix — never a hard gate (Round 9). | pending |
