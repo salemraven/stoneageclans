@@ -1,6 +1,6 @@
 # The Land — deity, favor, and climate
 
-**Status:** Design lock, 2026-10-18. Not built. Shipping v1 keeps climate off (painted biomes only).
+**Status:** Design lock, 2026-10-18; **AI ceremonies + island gate** 2026-12-08 ([director_locks_2026_10.md](director_locks_2026_10.md) §16). Not built. Shipping v1 keeps climate off (painted biomes only) until the **authored island map** ships.
 **Wins with:** [director_locks_2026_10.md](director_locks_2026_10.md) §10. This file is the full spec.
 **Map zones:** [environment_goal.md](environment_goal.md) §3.7. Climate overlays: same doc §19.
 **Does not replace:** Medic (wounds), shrine relic buffs, or the famine ladder. It uses them.

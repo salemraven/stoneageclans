@@ -11,7 +11,7 @@ All design documentation lives in this **`bible/`** folder. The repo root **`bib
 | **[bible.md](bible.md)** | Lore, mechanics, code map, implementation snapshot — **start here** |
 | **[director_locks_2026_10.md](director_locks_2026_10.md)** | **Newest locks (Oct 13 2026, Land on Oct 18, memory on Oct 31)** — heirs, huts, raids, bravery, multiplayer, **The Land**, **memory**. **Wins over older docs.** |
 | **[bible_conflicts_2026_10.md](bible_conflicts_2026_10.md)** | Conflict list. October 19 answers are locked there. Not a second design bible. |
-| **Director interview (remote)** | In Cursor: **“Use grill-me-director”** or Cloud Agent on this repo — skill at `.cursor/skills/grill-me-director/SKILL.md` (resume §8 open items). |
+| **Director interview** | In **local Cursor**: **“Use grill-me-director”** — skill at `.cursor/skills/grill-me-director/SKILL.md`. Locks §1–§19 on `main`. |
 | **[story_data.md](story_data.md)** | **Memory system** — what the game remembers (lives, ties, calls, moodles, rivals). Not built. |
 | **[../emotion.md](../emotion.md)** | **NPC emoji face** — procedural eyes/mouth, idle genetics, moodle-driven emotions, LOD + above-head fallback. Design lock Nov 2026; not built. |
 | **[earlygame_vision.md](earlygame_vision.md)** | **Opening 10 min**, tiers, food, raids, horn — design owner (Sep 2026) |

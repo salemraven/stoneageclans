@@ -1,6 +1,6 @@
 # Party UI
 
-**Status:** Not built. Locked November 2026. **Do the formation fixes below before building the circle.**
+**Status:** Not built. Locked November 2026; **hub scope** locked director grill **2026-12-07 (Round 10)**. **Do the formation fixes below before building the circle.**
 
 **Today’s game** still uses `CombatHUD` (**PEACE / AGRO / HUNT** + stance row), **H** rally ~**1500 px**, and **H in HUNT = abort hunt**. See [rts.md](rts.md). That bar stays until the fixes are in and this menu is built.
 
@@ -16,6 +16,24 @@ Press **H**. The leader blows the horn. You see that animation on him, and you h
 
 The rally distance stays today’s ~**1500 px** until that number is changed on purpose. This menu does not shorten the horn, and it does not make **H** cancel a hunt. Cancelling a hunt is **Break**.
 
+## Party UI hub (director lock)
+
+**One home** for everything the player does with a **war band** — not a pile of one-off menus.
+
+| Lives here | Examples |
+|------------|----------|
+| **Call + party type** | Horn → Follow / Raid / Hunt (first circle) |
+| **Formations & stances** | Second menu per party type; speed/leash tuning later |
+| **Raid goal** | When **Raid** is chosen: **TAKE HERD**, **TAKE GOODS**, **ATTACK MEN**, **BURN FLAG** ([earlygame_vision.md](earlygame_vision.md) §4) — same flow, not a separate raid screen. **Cordage STEAL** ships with this pass ([director_locks_2026_10.md](director_locks_2026_10.md) §19). |
+| **First-contact standoff** | Before a fight (no grudge): primitive choices **back off / hold / threaten** for the player clan — same UI family when the player is leading fighters ([director_locks_2026_10.md](director_locks_2026_10.md) §3 first contact) |
+| **Break** | On every second menu; **B** key |
+
+Claim **right-click** stays for **info, inventories, build** — not the primary place to pick raid verbs or standoff.
+
+**Standoff before H:** first contact **auto-resolves** from Bravery/traits until the player **blows H** and forms a party — then this UI offers back off / hold / threaten (Round 10b).
+
+---
+
 ## First circle
 
 Three choices: **Follow**, **Raid**, **Hunt**. Click one. The clansmen move into that party’s formation.
@@ -29,7 +47,7 @@ After they form up, a second menu opens for how that party behaves. Every second
 | Party | Choices |
 |-------|---------|
 | **Follow** | Follow, Guard, Hide, **Break** |
-| **Raid** | Attack, Guard, Ambush, **Break** |
+| **Raid** | Pick **raid goal** (four verbs), then Attack, Guard, Ambush, **Break** — goal before or beside stances (measure in UI pass) |
 | **Hunt** | Ambush, Stalk, Arc, **Break** |
 
 These are the stance sets already used under **PEACE / AGRO / HUNT**. The first circle replaces that mode strip. The second menu is the stance row, with **Break** on every one.

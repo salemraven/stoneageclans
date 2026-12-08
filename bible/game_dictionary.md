@@ -1,6 +1,6 @@
 # Game dictionary
 
-**Last updated:** October 2026
+**Last updated:** December 2026
 
 Canonical vocabulary for **Stone Age Clans**. Use these definitions in UI, design docs, and **new** code comments. When old code uses a different name, add a short note or refactor toward these terms.
 
@@ -20,6 +20,8 @@ Canonical vocabulary for **Stone Age Clans**. Use these definitions in UI, desig
 | **Searcher** | A clansman the **ClanBrain** assigns to **search the wilderness** for herdables (pairs with **searcher quota**; FSM **`herd_wildnpc`** search / lead behaviors). |
 | **Baby** | Child NPC before promotion; grows in the mother’s **Living Hut** context, then timer promotes to **clansman** (male). Not a clansman until promoted. |
 | **Bloodline** | Player’s lineage run: one founder species at start, **hybridization** each generation. **Permadeath** on wipe — no soft continue of the same bloodline unless design adds it. |
+| **Fork clan** | A **new clan** started by a **surviving clansman** after his old claim was destroyed (or after exile), when the world has an open **clan slot**. He keeps age/traits; genetics **branch** from the parent clan. Same pipeline as **founder** exile — “fork” stresses **split bloodlines** on the map. [clan_founding_and_exile.md](clan_founding_and_exile.md) · [director_locks_2026_10.md](director_locks_2026_10.md) §13 (**planned**). |
+| **Contentment** | Per-clansman **camp happiness** (not the combat fight/flight meter). Very low → rising **desertion** chance → wild caveman → optional **fork clan**. [director_locks_2026_10.md](director_locks_2026_10.md) §14 (**planned**). |
 
 *Legacy docs sometimes call AI male leaders “wild cavemen” when seeding new clans. **Canon (Aug 2026):** settled males have a clan; **wild caveman** = male without a claim after exile/defection — [clan_founding_and_exile.md](clan_founding_and_exile.md).*
 
@@ -96,9 +98,9 @@ Canon glossary: [fight_or_flight.md](fight_or_flight.md).
 
 | Term | Definition |
 |------|------------|
-| **Fight or flight** | Combat decision system: **Bravery**, perks, **`agro_meter`**, **morale bar**, standoff, orders. |
-| **Fight** | Player word: **`agro_meter` at max**, attacking, **red `!!!`**. |
-| **Flight** | Player word: morale below flight line, **yellow `!!`**, flee / break. |
+| **Fight or flight** | Combat: one **meter** — **fight at full**, **flight at empty**; Bravery, health, perks tune fill/drain. Standoff + orders. [fight_or_flight.md](fight_or_flight.md). Code may still use **`agro_meter`** + morale until merged. |
+| **Fight** | Player word: meter **full** and attacking, **red `!!!`**. |
+| **Flight** | Player word: meter **empty**, **yellow `!!`**, flee / break. |
 | **AOP** | **Area of Perception** — how far an NPC **senses** others (design); implemented by **`PerceptionArea`**. |
 | **AOA** | **Area of Agro** — inner zone inside AOP; hostiles here pump **`agro_meter`**. |
 | **PerceptionArea** | **Area2D** on NPC implementing AOP: tracks bodies, feeds AOA, combat targeting, herd detection, proximity events. |

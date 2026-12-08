@@ -1,6 +1,6 @@
 # Director locks — October 2026 interview
 
-**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)). This is design, not code. Each row says what the code does today.
+**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–13** on **2026-12-07 / 2026-12-08** (§13–§19). This is design, not code. Each row says what the code does today.
 **Wins over:** `bible.md`, `raid.md`, `ai_clan_brain.md`, `economy_catalog.md`, `production_tiers.md`, `clan_founding_and_exile.md`, and `leader_hut.md` wherever they disagree with this file. Those docs now point here.
 **Does not override:** `systems/*_canon.md` locks that this file does not mention.
 **Story record details:** [story_data.md](story_data.md).
@@ -14,7 +14,7 @@
 | Lock | Code |
 |------|------|
 | **Lifespan ≈ 3 hours of play** for one full life (age 13 to about 101, scaled to fit). That is about 2 minutes of play per year. | pending. The age display today runs 1 year = 2 seconds, so ages must be re-tuned. |
-| **Heir:** the oldest living **son** by default. If there is no son, the oldest clansman. The Leader's Hut can switch the law later (sons first or seniority). | partial. `player_succession.gd` picks the oldest clansman or caveman only. |
+| **Heir:** the oldest living **son** by default. If there is no son, the oldest clansman. The Leader's Hut can switch the law later (sons first or seniority). **On player death (not flag wipe):** control passes **immediately** to the heir — same bloodline (Round 12, 2026-12-08). | partial. `player_succession.gd` picks the oldest clansman or caveman only. |
 | **Clan size:** about 30–60 people at peak. Every person is an individual with a life record. | pending |
 | **Daughters:** women are born as women, and a daughter grows into a clanswoman ([female_baby.md](future%20implementations/female_baby.md)). | pending |
 
@@ -41,11 +41,11 @@ Already locked before this interview: one building per plot, no batch system, no
 | Lock | Code |
 |------|------|
 | **No blunt size skip.** A camp is not safe just because it has more men, and it is not a target just because it has fewer. **Refined 2026-11-04:** the brain marches only when the odds look good. Opportunity, distance, and whether they can win weigh more than a feud. A rival can tip a close call. A rival cannot send them on a suicide march. The old `outnumbered` skip is still the wrong rule. See §11. | pending. Code still skips any larger camp (`outnumbered`). |
-| **How often a clan raids depends on its aggression.** Some clans never raid. See §4. | partial (`raid_temper` is a stub stuck at 0) |
+| **How often a clan raids depends on its aggression.** Some clans never raid. See §4. **Who can raid whom:** player → AI, player → player, AI → player, AI → AI; **never raid yourself**. Player orders own raids (Party UI); ClanBrain does **not** auto-raid for the player clan. AI brains march outward. §17. | partial (`raid_temper` is a stub stuck at 0) |
 | **No protection for new camps.** A fresh camp can be raided. | built (nothing prevents it) |
-| **Flag wiped, player survives:** you keep playing, but **all your clansmen are lost**. It is a solo restart. | pending |
-| **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. | pending |
-| **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). | pending |
+| **Flag wiped, player survives:** you keep playing as a **solo restart** (no clansmen on your roster). Former fighters use the **exile → fork-clan** pipeline (§13): slot check on the map, survival rolls; **at most one fork clan per wipe event** if a slot is open. They are no longer yours. | pending |
+| **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. **Player UX:** standoff choices appear **after H** and a party is forming — auto-resolve until then (Round 10b). | pending |
+| **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). **Babies** need mother/hut + pantry — feeding ties into this ladder, not timer alone (Round 12). | pending |
 | **Mammoth:** dangerous big prey that fights back and never hunts people. High reward. Taming is deferred. | partial |
 | **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | partial. `raid_joined` men currently never lose nerve from the nudge. |
 
@@ -53,12 +53,12 @@ Already locked before this interview: one building per plot, no batch system, no
 
 Full build spec: [future implementations/character_attributes.md](future%20implementations/character_attributes.md). **Eight cores**, four derived stats each. **Not fully coded** — `stats.gd` still uses the old nine-stat shape.
 
-The in-fight **nerve bar** and personal **break line** are `built` ([morale_bar_flight.md](future%20implementations/morale_bar_flight.md)). Wiring them to **core Bravery** is `pending`.
+Code still has split **`agro_meter`** + **`morale_bar`** — design target is **one bipolar fight/flight meter** (Round 8, 2026-12-07). See [fight_or_flight.md](fight_or_flight.md).
 
 - **Eight cores** at birth (0–100 design scale): Strength, Intelligence, Endurance, Agility, Perception, Social, Constitution, **Bravery**. Parent average ± mutation. **Carry capacity** is derived from Strength, not a core. **Pain tolerance** is derived from Constitution, not a core.
 - **Bravery (core #8)** is disposition over a life. Derived: aggression threshold, patience, fear resistance, stress tolerance. Kills raise the core slowly; scars, lost kin, and a sticking **times picked on** tally lower it. One shove does not.
-- **Fight or flight** ([fight_or_flight.md](fight_or_flight.md)): player **Fight** = **`agro_meter` at max** + attacking + red **`!!!`**. Player **Flight** = morale below flight line + yellow **`!!`**. **`agro_meter`**, AOA, **`agro_state`**, and RTS **Agro mode** stay as **technical agro** names in code.
-- Fast attack ↔ flee and the **nerve bar** (0–100) are computed from Bravery + orders. **Not** a ninth core. Show under **Under pressure**, not Born with.
+- **Fight/flight meter (player):** one bar, **fight at full**, **flight at empty**. Health, Bravery, perks, and orders change **fill and drain speed** in combat. Full + attacking → red **`!!!`**; empty → yellow **`!!`** flee. **`agro_meter`**, AOA, **`agro_state`**, and RTS **Agro mode** stay as **technical** names until code merges ([fight_or_flight.md](fight_or_flight.md)).
+- **Bravery** is **not** the combat meter — it tunes how the meter behaves over a life and who volunteers for raids.
 - **Raids are joined by the bold.** Timid men stay home as defenders, hunters or builders.
 - **Clan aggression** is the average **Bravery core** of fighters, tilted by the leader. It replaces `raid_temper`.
 - Raiders break off when the party nerve breaks (§3, orders vs fear).
@@ -81,9 +81,12 @@ Full spec: [story_data.md](story_data.md). The **2026-10-31** bullets replace th
 | Lock | Code |
 |------|------|
 | **Order:** story data and lineage records, then the **multiplayer foundation**, then daughters, wounds/medic and the tool chain. | n/a |
-| **Multiplayer shape: host-a-world.** One player hosts. A few friends join, each running **their own clan with their own flag** on a shared island with AI clans. It stops when the host quits. | stubs only |
+| **Multiplayer shape: host-a-world.** One player hosts. A few friends join, each running **their own clan with their own flag** on a shared island with AI clans. | stubs only |
+| **Host quits (v1):** session **ends for everyone**. No migrate-host in v1. **No save files in v1 MP** — when the session ends, the world is gone for everyone (Round 10b, 2026-12-07). Host-only snapshot retired for v1. | pending |
+| **Human player cap (v1):** **no hard cap** — sim cost grows until the host kicks someone or performance hurts (Round 8, 2026-12-07). | pending |
+| **First MP map:** **authored island only** — do not ship first multiplayer foundation on the current procedural chunk map; wait for island Phase 5 ([island_map.md](island_map.md), [environment_goal.md](environment_goal.md)). | pending |
 | **Phase promoted now:** story-data logging. Everything else on the roadmap keeps its place. | n/a |
-| **Day and night, and exhaustion:** deferred until right after lineage and daughters. | n/a |
+| **Day and night, and exhaustion:** **deferred** until **island map + MP foundation** are stable — not tied to daughters v1 (Round 13, 2026-12-08). | n/a |
 
 This changes [roadmap_2026.md](roadmap_2026.md). Multiplayer was phase 6 and now comes right after story data. See §9.
 
@@ -94,14 +97,61 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 ## 8. Open items
 
 1. **Derived stat formulas.** Eight cores are locked; coefficients for each derived stat are measured in play, not guessed. Fight state vs nerve bar wiring: [character_attributes.md](future%20implementations/character_attributes.md).
-2. **Flag wipe and AI clans.** The new rule is for the player. `clan_founding_and_exile.md` still says AI survivors become exiles, and one may found a new clan. Recommended: keep that for AI clans, and decide whether the player's lost clansmen die or scatter as wild exiles.
-3. **Tool chain.** The knapping and hafting huts, tar and bows need recipes. Durability is not spent anywhere yet.
-4. **Multiplayer details.** What happens to the clans when the host leaves, how many players, whether saves are shared, and whether the foundation waits for the authored island (roadmap Phase 5) or starts on the current map.
-5. **Population-day gates.** `production_tiers.md` still lists population and food-day gates. They are retired (claim tier is the only gate), but the numbers there could still be useful for staffing and food tuning.
+2. **Tool chain.** Integrating slowly in code; recipes and durability spend not design-blocked this round (Round 7 defer, 2026-12-07).
+3. **Multiplayer details.** ~~Host quit, player cap, first map, v1 saves~~ → locked §6 (no save files v1).
+4. **Population-day gates.** Retired as **hard gates**; values reused as **ClanBrain soft staffing hints** only — §14.
+5. **Rival visual.** ~~TBD~~ → all rival-clan fighters show icon (Round 12). Art pass still open.
+6. **Party UI hub** → locked §15. **The Land + AI ceremonies** → locked §16 (ship with island map).
+
+## 15. Party UI hub (2026-12-07, Round 10)
+
+Full spec: [party_ui.md](party_ui.md). Not built.
+
+| Lock | Code |
+|------|------|
+| **Party UI** is the **single player home** for war-band choices: horn → party type (**Follow / Raid / Hunt**), **formations and stances**, **raid goals** (four verbs), **first-contact standoff** actions when leading fighters, and **Break**. | pending |
+| Raid verbs and standoff are **not** primary right-click claim menus — claim menu stays stash/build/info. | pending |
+| **Standoff before a party:** **automatic** until the player blows **H** and starts a party — then Party UI standoff choices apply (Round 10b). | pending |
+
+## 16. The Land — player words + AI ceremonies (Round 10b–11, 2026-12-08)
+
+Full spec: [the_land.md](the_land.md) · §10 summary rows unchanged. **Ship when the authored island map + climate zones ship** — not on today’s procedural map.
+
+| Lock | Code |
+|------|------|
+| **Keep the system:** shamans run **ceremonies** at the shrine — spend real camp goods (grain, meat, feasts, etc.) so **weather and map events hurt less** and **wild food in your region bounces back sooner**. Ice age / big fronts still advance; ceremonies buy time and soften hits. | pending |
+| **Design terms (docs/code):** **Favor** = your clan’s bargain with the Land (your zone). **Listening** = whole-island “has anyone been praying?” — stacks from **all** clans’ ceremonies and **reduces severity** island-wide within a ceiling. Player UI may use plainer words later; ids can stay Favor/Listening. | pending |
+| **AI clans:** **Yes** — in **dormant** sim, AI camps with a **Shrine + staffed shaman** on the camp record run the **same abstract ceremonies** as off-screen raids ([dormancy.md](dormancy.md)). Player and AI both feed **Listening**; per-clan **Favor** stays hidden from other players. | pending |
+| **Until island map:** no climate/Favor/Listening in code — painted biomes only ([the_land.md](the_land.md) header). | built (climate off) |
+
+## 17. Raid permissions (2026-12-08, Round 12)
+
+| Attacker | Target | Allowed |
+|----------|--------|---------|
+| Player clan (player orders) | AI clan | Yes |
+| Player clan | Other human clan | Yes (MP) |
+| AI clan | Player clan | Yes |
+| AI clan | AI clan | Yes |
+| Any clan | **Same** clan | **No** |
+
+Player camp: **ClanBrain does not** pick raid targets for you — you raid via **Party UI** ([party_ui.md](party_ui.md)). AI camps use **raid_intent** + odds gate when unseen ([dormancy.md](dormancy.md)). [earlygame_vision.md](earlygame_vision.md) nomad note: Tier 1 campfire does not run full AI-style offensive economy for the **player** until settled flag — AI neighbors can still raid the player.
+
+## 18. Dormancy arrival (2026-12-08, Round 12)
+
+When the player walks into an AI camp, people are **already mid-chore** from the dormant **record** — not a totem pop-in wave. Aligns [dormancy.md](dormancy.md) goal paragraph. Staggered wake remains a **perf** fallback only if playtests require it.
+
+## 19. Build order & presentation (2026-12-08, Round 13)
+
+| Lock | Code |
+|------|------|
+| **No living son at player death:** play passes to **oldest clansman** immediately (same as heir table §1). | pending |
+| **Cordage STEAL** (TAKE HERD raid goal): ships **with Party UI + four raid verbs**, not before ([party_ui.md](party_ui.md), [earlygame_vision.md](earlygame_vision.md) §4). | pending |
+| **WIPE / flag destroy:** attacker must **loot/extract** first — unstolen goods in claim/buildings are **deleted** when the flag falls ([earlygame_vision.md](earlygame_vision.md) §4). | pending |
+| **Rival / feud names in world:** fighters you have **story reason** to know (feud list, raid beats, stamped rival) show an **overhead name tag** in addition to clan screen — not a full AI diary (Round 13). Extends [story_data.md](story_data.md) §8 rival marks. | pending |
 
 ## 9. Known risks
 
-- **No new-camp protection** plus multiplayer: a friend can hit a 2-person campfire in the first few minutes. Playtest it before changing it.
+- **No new-camp protection** plus multiplayer: a friend can hit a 2-person campfire in the first few minutes. **No host grace toggle in v1** — playtest raw (Round 10b).
 - **Multiplayer before wounds, daughters and tools:** the network layer must carry story records and hut conversion, so those systems should be built server-first.
 - **Odds gate, not a size shield:** a big camp is left alone when attacking it looks like a loss. A big camp that is weak, shamed, or empty of defenders can still be hit. Watch whether raids feel fair.
 - **Age re-tune:** changing the speed of ageing touches pregnancy, growth and the age display. Measure every one of them first.
@@ -137,7 +187,7 @@ The rival is a clan. This is the nemesis idea without a man who levels up or ret
 - When a blood is answered, the loser shows shame and the winner shows emboldened, on the clan screen. Shame may push clan morale under 30, which already stops a raid. The size of that drop is not chosen. The 60-second gap stays.
 - A kill does not change high seats. The killer keeps one fact: the rival clan, and the victim’s name. A newer rival kill replaces it. Player-clan killers also get that fact as a life beat.
 - The player clan stores the same lines and does not raid by itself.
-- Whether the stamped rival’s men wear the angry face is still open.
+- **Rival look in the world:** **small icon on every fighter** from the **stamped rival** clan while they are relevant (hostile / in range). Clan screen stays canonical for the stamp (Round 12).
 
 ## 12. Perks and clan traits (2026-11-04)
 
@@ -147,3 +197,24 @@ Full tables: [traits.md](traits.md). Build with [future implementations/characte
 - At most **6** perks per person. **Clan trait** when **≥40%** weighted clansmen share a perk (threshold measured in play). Clan applies that bonus **once**, cap **+25%**.
 - **Clan cores** = average of clansmen **eight cores** (seats weighted). **Not** a second list of raid personality floats when perks ship.
 - Emergent labels (Bold, Timid, …) are UI-only from averages, not perks.
+
+## 13. Fork clan & flag wipe survivors (2026-12-07, Round 7)
+
+Full pipeline: [clan_founding_and_exile.md](clan_founding_and_exile.md). Term: [game_dictionary.md](game_dictionary.md) **Fork clan**.
+
+| Lock | Code |
+|------|------|
+| **Fork clan** = a **clansman from an established clan** who survives exile and **founds a new clan** on the map. New clan name, new **genetics line** (branched from parent clan when genetics ships). Same sim idea as founder exile, but the word stresses **branch bloodlines**, not only seeded world spawns. | pending |
+| On **any** flag destroy (AI or **player**), living male fighters enter **exile** (not herdable `become_wild()`). **Clan slot check:** count active clans on the map vs budget; if **no slot**, survivors die/despawn per age-weighted rolls — no new fork. | pending |
+| If a **slot is open:** **at most one fork clan per extinction event** (same as one founder per wipe in founding doc). Other survivors roll die/despawn. Winning survivor promotes to leader of the new claim. | pending |
+| **Player** after own flag falls: still **solo** (empty roster). Forked clans are **independent AI clans** on the shared map — not rejoining the player without a future diplomacy/herd rule. | pending |
+| **Fork genetics:** the **surviving clansman keeps his person genetics** (age, traits, future genes). The new clan is a **branch** — store **parent clan** id/name for story/UI only; no fresh random species roll (Round 8, 2026-12-07). | pending |
+
+## 14. Camp contentment & AI staffing hints (2026-12-07, Round 8–9)
+
+| Lock | Code |
+|------|------|
+| **Combat fight/flight meter** (§4) is **not** happiness — only fights and standoffs in the moment. | partial |
+| **Per-clansman contentment** (player word: happiness): sim tick over time from hunger, losses, shame, wins, comfort at camp, etc. **Very low** = rising chance to **desert** → **wild caveman** → same exile/fork pipeline if clan slots allow ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Stacks with **famine ladder** forced desertion; does not replace it. **UI:** bar or mood on **character sheet** + warning when desertion risk is high (Round 10b). | pending |
+| **Clan morale** on ClanBrain (shame/emboldened, raids) can nudge many men’s contentment at once; keep **personal** rolls for who actually leaves. | pending |
+| **Staffing:** retired **population / food-day gates** do **not** block buildings (claim tier only). **ClanBrain** may still read those old numbers as **soft weights** for gather vs defend vs search mix — never a hard gate (Round 9). | pending |
