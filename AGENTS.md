@@ -1,27 +1,34 @@
 # Stone Age Clans — one project
 
-**One game · one repo · one Cursor workspace · display name: Stone Age Clans**
+**One game · one repo · Godot lives in this folder**
 
-Everything for this game lives in **this folder** (`project.godot` here). Git remote: **`salemraven/stoneageclans`**. No second multi-root, no duplicate “soc planning” workspace.
+Git remote: **`salemraven/stoneageclans`**. Godot root = folder with **`project.godot`**.
+
+### Pinned agents (Dev, Bible, NPCs, GRILL, UI, …)
+
+Those pins are tied to the **soc planning** workspace file — open this every session for those chats:
+
+`File → Open Workspace from File…` →
+
+**`~/Desktop/soc planning/StoneAgeClans.code-workspace`**
+
+Agents sidebar → **Workspaces** → **StoneAgeClans** → **Pinned**.
+
+If Pinned is empty after an update: **quit Cursor (Cmd+Q)**, then run:
+
+`python3 tools/restore_soc_planning_pinned_workspace.py`
+
+### Optional: repo-only workspace
+
+**`stoneageclans.code-workspace`** (this repo) works for code-only sessions; pins may not show there. Prefer **soc planning** workspace above for daily agent work.
 
 ---
 
-## Open every session (pick one)
-
-1. **IDE (best):** `File → Open Workspace from File…` → **`stoneageclans.code-workspace`**
-2. **Agents sidebar:** **Workspaces** → **Stone Age Clans** (or `stoneageclans.code-workspace`) → **Open in IDE**
-
-New work = **new chat** in that same window. You do **not** need “New workspace” for bible vs hunt vs npc topics.
-
-### If the sidebar looks duplicated
+## Sidebar hygiene
 
 - Group by **Workspaces** (not “repository”).
-- Right‑click the header → **Edit workspace** → name **`Stone Age Clans`** → Save.
-- Ignore or remove stray **Projects** you did not start on purpose (cloud/long‑running; not daily Godot).
-
-Old threads are still under this workspace — use **Search** in Agents.
-
-**Do not** open `backups/cursor_archived/soc-planning-stoneageclans-workspace.code-workspace`.
+- **Projects** = cloud coordinators (Game Systems Audit, etc.) — not your local Dev/Bible pins.
+- Search Agents for old thread titles if needed.
 
 ---
 
