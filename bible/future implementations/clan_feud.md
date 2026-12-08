@@ -22,7 +22,7 @@ The rival is a **clan**. Each clan brain keeps one feud line per neighbor clan. 
 | After blood is answered | They are shamed. We are emboldened. Shame can drop their clan morale under 30, which already stops a raid. Size and length are measured in play. |
 | High seats | A kill does not promote anyone. |
 | The killer | Keeps one fact: the rival clan, and the victim’s name. A newer rival kill replaces it. In the player’s clan that fact is also a life beat. |
-| Faces | Hold — director prefers a **small rival icon** in-world later; clan screen stays canonical. |
+| Faces / icon | **Small icon** on **each fighter** from the stamped rival clan (in range / hostile). Clan screen stays canonical. |
 
 ---
 

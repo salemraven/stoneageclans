@@ -1,6 +1,6 @@
 # Director locks — October 2026 interview
 
-**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–10** on **2026-12-07** (§13–§16). This is design, not code. Each row says what the code does today.
+**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–12** on **2026-12-07 / 2026-12-08** (§13–§17). This is design, not code. Each row says what the code does today.
 **Wins over:** `bible.md`, `raid.md`, `ai_clan_brain.md`, `economy_catalog.md`, `production_tiers.md`, `clan_founding_and_exile.md`, and `leader_hut.md` wherever they disagree with this file. Those docs now point here.
 **Does not override:** `systems/*_canon.md` locks that this file does not mention.
 **Story record details:** [story_data.md](story_data.md).
@@ -14,7 +14,7 @@
 | Lock | Code |
 |------|------|
 | **Lifespan ≈ 3 hours of play** for one full life (age 13 to about 101, scaled to fit). That is about 2 minutes of play per year. | pending. The age display today runs 1 year = 2 seconds, so ages must be re-tuned. |
-| **Heir:** the oldest living **son** by default. If there is no son, the oldest clansman. The Leader's Hut can switch the law later (sons first or seniority). | partial. `player_succession.gd` picks the oldest clansman or caveman only. |
+| **Heir:** the oldest living **son** by default. If there is no son, the oldest clansman. The Leader's Hut can switch the law later (sons first or seniority). **On player death (not flag wipe):** control passes **immediately** to the heir — same bloodline (Round 12, 2026-12-08). | partial. `player_succession.gd` picks the oldest clansman or caveman only. |
 | **Clan size:** about 30–60 people at peak. Every person is an individual with a life record. | pending |
 | **Daughters:** women are born as women, and a daughter grows into a clanswoman ([female_baby.md](future%20implementations/female_baby.md)). | pending |
 
@@ -41,11 +41,11 @@ Already locked before this interview: one building per plot, no batch system, no
 | Lock | Code |
 |------|------|
 | **No blunt size skip.** A camp is not safe just because it has more men, and it is not a target just because it has fewer. **Refined 2026-11-04:** the brain marches only when the odds look good. Opportunity, distance, and whether they can win weigh more than a feud. A rival can tip a close call. A rival cannot send them on a suicide march. The old `outnumbered` skip is still the wrong rule. See §11. | pending. Code still skips any larger camp (`outnumbered`). |
-| **How often a clan raids depends on its aggression.** Some clans never raid. See §4. | partial (`raid_temper` is a stub stuck at 0) |
+| **How often a clan raids depends on its aggression.** Some clans never raid. See §4. **Who can raid whom:** player → AI, player → player, AI → player, AI → AI; **never raid yourself**. Player orders own raids (Party UI); ClanBrain does **not** auto-raid for the player clan. AI brains march outward. §17. | partial (`raid_temper` is a stub stuck at 0) |
 | **No protection for new camps.** A fresh camp can be raided. | built (nothing prevents it) |
 | **Flag wiped, player survives:** you keep playing as a **solo restart** (no clansmen on your roster). Former fighters use the **exile → fork-clan** pipeline (§13): slot check on the map, survival rolls; **at most one fork clan per wipe event** if a slot is open. They are no longer yours. | pending |
 | **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. **Player UX:** standoff choices appear **after H** and a party is forming — auto-resolve until then (Round 10b). | pending |
-| **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). | pending |
+| **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). **Babies** need mother/hut + pantry — feeding ties into this ladder, not timer alone (Round 12). | pending |
 | **Mammoth:** dangerous big prey that fights back and never hunts people. High reward. Taming is deferred. | partial |
 | **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | partial. `raid_joined` men currently never lose nerve from the nudge. |
 
@@ -100,8 +100,8 @@ Predators, trade trips, research, graves and age quality tiers, proto farming, c
 2. **Tool chain.** Integrating slowly in code; recipes and durability spend not design-blocked this round (Round 7 defer, 2026-12-07).
 3. **Multiplayer details.** ~~Host quit, player cap, first map, v1 saves~~ → locked §6 (no save files v1).
 4. **Population-day gates.** Retired as **hard gates**; values reused as **ClanBrain soft staffing hints** only — §14.
-5. **Rival visual.** Clan-screen stamp is locked; **world icon** for stamped rival fighters is a good direction — art and rules TBD (Round 7 hold, 2026-12-07). See §11.
-6. **Party UI hub** → locked §15 (raid goals, standoff choices, formations). Round 10 grill still open on MP friend saves, Land AI rites, contentment UI, solo standoff UX.
+5. **Rival visual.** ~~TBD~~ → all rival-clan fighters show icon (Round 12). Art pass still open.
+6. **Party UI hub** → locked §15. **The Land + AI ceremonies** → locked §16 (ship with island map).
 
 ## 15. Party UI hub (2026-12-07, Round 10)
 
@@ -123,6 +123,22 @@ Full spec: [the_land.md](the_land.md) · §10 summary rows unchanged. **Ship whe
 | **Design terms (docs/code):** **Favor** = your clan’s bargain with the Land (your zone). **Listening** = whole-island “has anyone been praying?” — stacks from **all** clans’ ceremonies and **reduces severity** island-wide within a ceiling. Player UI may use plainer words later; ids can stay Favor/Listening. | pending |
 | **AI clans:** **Yes** — in **dormant** sim, AI camps with a **Shrine + staffed shaman** on the camp record run the **same abstract ceremonies** as off-screen raids ([dormancy.md](dormancy.md)). Player and AI both feed **Listening**; per-clan **Favor** stays hidden from other players. | pending |
 | **Until island map:** no climate/Favor/Listening in code — painted biomes only ([the_land.md](the_land.md) header). | built (climate off) |
+
+## 17. Raid permissions (2026-12-08, Round 12)
+
+| Attacker | Target | Allowed |
+|----------|--------|---------|
+| Player clan (player orders) | AI clan | Yes |
+| Player clan | Other human clan | Yes (MP) |
+| AI clan | Player clan | Yes |
+| AI clan | AI clan | Yes |
+| Any clan | **Same** clan | **No** |
+
+Player camp: **ClanBrain does not** pick raid targets for you — you raid via **Party UI** ([party_ui.md](party_ui.md)). AI camps use **raid_intent** + odds gate when unseen ([dormancy.md](dormancy.md)). [earlygame_vision.md](earlygame_vision.md) nomad note: Tier 1 campfire does not run full AI-style offensive economy for the **player** until settled flag — AI neighbors can still raid the player.
+
+## 18. Dormancy arrival (2026-12-08, Round 12)
+
+When the player walks into an AI camp, people are **already mid-chore** from the dormant **record** — not a totem pop-in wave. Aligns [dormancy.md](dormancy.md) goal paragraph. Staggered wake remains a **perf** fallback only if playtests require it.
 
 ## 9. Known risks
 
@@ -162,7 +178,7 @@ The rival is a clan. This is the nemesis idea without a man who levels up or ret
 - When a blood is answered, the loser shows shame and the winner shows emboldened, on the clan screen. Shame may push clan morale under 30, which already stops a raid. The size of that drop is not chosen. The 60-second gap stays.
 - A kill does not change high seats. The killer keeps one fact: the rival clan, and the victim’s name. A newer rival kill replaces it. Player-clan killers also get that fact as a life beat.
 - The player clan stores the same lines and does not raid by itself.
-- **Rival look in the world:** not locked. Director likes a **small icon** (not necessarily angry face on all fighters). Clan screen stays the source of truth for the stamped rival.
+- **Rival look in the world:** **small icon on every fighter** from the **stamped rival** clan while they are relevant (hostile / in range). Clan screen stays canonical for the stamp (Round 12).
 
 ## 12. Perks and clan traits (2026-11-04)
 
