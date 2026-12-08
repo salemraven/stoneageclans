@@ -31,8 +31,9 @@ const OVERLAY_Z_BIAS: int = 2
 
 ## World overlay polylines (herd follow, party leader lines, land claim radius): shared width + opacity.
 const WORLD_OVERLAY_LINE_WIDTH_PX := 2.0
+const WORLD_OVERLAY_LINE_PARTY_WIDTH_PX := 5.0
 const WORLD_OVERLAY_LINE_HERD_COLOR := Color(1.0, 1.0, 1.0, 0.35)
-const WORLD_OVERLAY_LINE_PARTY_COLOR := Color(0.92, 0.22, 0.2, 0.35)
+const WORLD_OVERLAY_LINE_PARTY_COLOR := Color(0.92, 0.22, 0.2, 0.7)
 
 
 func get_world_prop_scale() -> float:

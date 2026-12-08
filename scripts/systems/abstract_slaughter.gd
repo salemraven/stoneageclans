@@ -2,6 +2,8 @@ class_name AbstractSlaughter
 extends RefCounted
 ## Last-resort off-screen slaughter: owned sheep/goats when clan is starving and pantry has no food.
 
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
+
 const LIVESTOCK_TYPES: Array[String] = ["sheep", "goat"]
 
 const YIELD_KEY_TO_TYPE: Dictionary = {
@@ -38,6 +40,9 @@ static func slaughter_for_claim(
 	}
 	if claim == null or not is_instance_valid(claim) or inventory == null:
 		events["skip_reason"] = "invalid_claim"
+		return events
+	if claim.get("player_owned") == true:
+		events["skip_reason"] = "player_owned"
 		return events
 	if not clan_starving:
 		events["skip_reason"] = "not_starving"
@@ -76,7 +81,7 @@ static func slaughter_for_claim(
 		var rt: ResourceData.ResourceType = YIELD_KEY_TO_TYPE.get(key, ResourceData.ResourceType.NONE) as ResourceData.ResourceType
 		if rt == ResourceData.ResourceType.NONE:
 			continue
-		loot[key] = _add_loot_to_inventory(inventory, rt, amount)
+		loot[key] = _add_loot_to_inventory(claim, inventory, rt, amount)
 
 	if OccupationSystem and OccupationSystem.has_ref(animal):
 		OccupationSystem.unassign(animal, "starvation_slaughter")
@@ -149,11 +154,13 @@ static func _total_food_count(inventory: InventoryData) -> int:
 	return total
 
 
-static func _add_loot_to_inventory(inventory: InventoryData, item_type: ResourceData.ResourceType, amount: int) -> int:
+static func _add_loot_to_inventory(claim: Node, inventory: InventoryData, item_type: ResourceData.ResourceType, amount: int) -> int:
 	var added := 0
 	for _i in amount:
 		if not inventory.has_space() and inventory.get_count(item_type) >= inventory.max_stack:
 			break
 		inventory.add_item(item_type, 1)
+		if claim != null and ResourceData.is_food(item_type):
+			ClaimFoodAudit.record(claim, inventory, item_type, 1, "settlement_slaughter")
 		added += 1
 	return added

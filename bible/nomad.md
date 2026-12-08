@@ -38,12 +38,15 @@ Design for **Tier 1 campfire** play: survival, mobility, and **Nomad Mode** relo
 | Buildings | Living Huts only (**max 3**); **no Field / proto farming** | Oven, dairy, farm, Field (planned), huts, etc. |
 | ClanBrain | **Yes** — `brain_mode = "nomadic"` | **Yes** — settled tuning + full raid scoring (target) |
 | Area of Hunt | No AoH ring | Yes (`AreaOfHunt`) |
+| **Clan plan desk** | **No** — horn + context only | **Yes** — hunt/raid expeditions at flag ([clan_plan_desk.md](clan_plan_desk.md)) |
 | Fire | Auto-lit when wood present; **1 wood / 60s** | N/A |
 | Relocation | **Nomad Mode** — [camp_relocation.md](camp_relocation.md) | Fixed; upgrade from campfire |
 
 **Campfire does:** Deposit, reproduction, clan join (herd into radius), warmth, basic home, defender/searcher quotas (nomadic brain), **ABANDON CAMP** relocation.
 
-**Campfire does not (target):** **Proto farming Field**, full **AI raid economy** (player can still lead hostile parties manually). *Code note:* Tier 1 may allow Oven/Drying Rack on campfire for bread/leather — see [ai_clan_brain.md](ai_clan_brain.md); **crop ring stays flag-only.**
+**Campfire does not (target):** **Proto farming Field**, full **AI raid economy** (player can still lead hostile parties manually), **clan plan desk** (formal hunt/raid targets and clan specialization UI at the flag). *Code note:* Tier 1 may allow Oven/Drying Rack on campfire for bread/leather — see [ai_clan_brain.md](ai_clan_brain.md); **crop ring stays flag-only.**
+
+**Player command on the trail:** **H** rally and party circles ([party_ui.md](party_ui.md)), right-click orders, and leading raids/hunts in person — not the council-at-the-flag flow. After **ABANDON CAMP**, plan desk stays locked until a **new flag** is placed.
 
 ---
 

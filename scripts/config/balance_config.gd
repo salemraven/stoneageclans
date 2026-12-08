@@ -11,9 +11,14 @@ var woman_initial: int = 12
 var sheep_initial: int = 3
 var goat_initial: int = 3
 var deer_initial: int = 8
+## Living deer that stay in one chunk. A migration herd is extra and is not this stock.
+var deer_per_chunk: int = 4
+## Wait after the count drops before the missing deer walk in.
+var deer_stock_refill_sec: float = 45.0
 
 # Respawn intervals (seconds)
 var woman_respawn_interval_sec: float = 60.0
+## Wait with no wild sheep and no wild goat in a chunk, then one walks in.
 var sheep_goat_respawn_interval_sec: float = 60.0
 
 # Respawn caps
@@ -351,7 +356,8 @@ func get_ai_claim_starting_food_berries() -> int:
 
 
 ## Put starting food in a non-player land claim inventory (AI bootstrap).
-func seed_ai_claim_starting_food(claim_inventory: InventoryData) -> void:
+## Audit via ClaimFoodAudit at call sites (not here — avoids BalanceConfig ↔ ResourceData cycle).
+func seed_ai_claim_starting_food(claim_inventory: InventoryData, _claim: Node = null) -> void:
 	var amount: int = get_ai_claim_starting_food_berries()
 	if not claim_inventory or amount <= 0:
 		return

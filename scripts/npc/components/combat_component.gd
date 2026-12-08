@@ -640,6 +640,8 @@ func _release_throw() -> void:
 		spawn_at = npc.get_meta("throw_flight_from") as Vector2
 	var parent: Node = npc.get_parent()
 	ThrownProjectile.fire(parent, spawn_at, throw_land_pos, npc, ThrowHitResolver.throw_damage_for(throw_item_type), throw_item_type)
+	if throw_item_type == ResourceData.ResourceType.SPEAR:
+		SoundDetection.emit_spear_throw(npc, throw_land_pos)
 	pending_throw = false
 	throw_aim_target = null
 	if _uses_overlay_combat():
@@ -808,20 +810,22 @@ func _on_hit_frame() -> void:
 	if target_health:
 		_combat_d("💥 COMBAT: Target health component found, applying damage")
 		if is_instance_valid(target_health):
-			target_health.take_damage(total_damage, npc, weapon_type)
 			var pi = npc.get_node_or_null("/root/PlaytestInstrumentor")
-			if pi and pi.is_enabled():
-				var nn: String = npc.get("npc_name") if npc.get("npc_name") != null else "unknown"
-				var tn: String = "unknown"
-				var tc_hit: String = ""
+			var nn: String = npc.get("npc_name") if npc.get("npc_name") != null else "unknown"
+			var tn: String = "unknown"
+			var tc_hit: String = ""
+			var ff_hit: bool = false
+			if pi and pi.is_enabled() and is_instance_valid(current_target):
 				if current_target is NPCBase:
 					tn = (current_target as NPCBase).npc_name
 					tc_hit = current_target.get_clan_name() if current_target.has_method("get_clan_name") else ""
 				elif current_target.is_in_group("player"):
 					tn = "Player"
 					tc_hit = current_target.get_clan_name() if current_target.has_method("get_clan_name") else ""
+				ff_hit = CombatAllyCheck.is_ally(npc, current_target)
+			target_health.take_damage(total_damage, npc, weapon_type)
+			if pi and pi.is_enabled():
 				var ac_hit: String = npc.get_clan_name() if npc.has_method("get_clan_name") else ""
-				var ff_hit: bool = CombatAllyCheck.is_ally(npc, current_target)
 				pi.combat_hit(nn, tn, ac_hit, tc_hit, ff_hit)
 			_combat_d("💥 COMBAT: Damage applied successfully")
 		else:

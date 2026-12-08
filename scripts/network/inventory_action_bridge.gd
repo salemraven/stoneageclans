@@ -1,5 +1,7 @@
 extends Node
 ## Phase 6: UI proposes inventory/build mutations; server validates and applies.
+
+const LivestockSlaughterScript = preload("res://scripts/systems/livestock_slaughter.gd")
 ## Single-player and listen-server: validate synchronously then emit inventory_mutate_validated.
 
 signal inventory_mutate_validated(op: Dictionary)
@@ -477,6 +479,33 @@ func _apply_craft_op(op: Dictionary) -> bool:
 	if player_ui.has_method("_update_craft_icon_states"):
 		player_ui._update_craft_icon_states()
 	return true
+
+
+func propose_livestock_slaughter(animal: Node) -> bool:
+	if animal == null or not is_instance_valid(animal) or not animal.is_inside_tree():
+		return false
+	var animal_path: String = str(animal.get_path())
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		submit_livestock_slaughter.rpc_id(1, animal_path)
+		return true
+	return _apply_livestock_slaughter(animal_path, _resolve_local_peer_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func submit_livestock_slaughter(animal_path: String) -> void:
+	if not multiplayer.is_server():
+		return
+	_apply_livestock_slaughter(animal_path, multiplayer.get_remote_sender_id())
+
+
+func _apply_livestock_slaughter(animal_path: String, peer_id: int) -> bool:
+	var animal: Node = get_node_or_null(animal_path)
+	if animal == null:
+		animal = get_tree().root.get_node_or_null(animal_path)
+	var killer: Node = _resolve_player_for_peer(peer_id)
+	if killer == null or animal == null:
+		return false
+	return LivestockSlaughterScript.cull(killer, animal)
 
 
 func _resolve_local_peer_id() -> int:

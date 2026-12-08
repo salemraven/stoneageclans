@@ -1,5 +1,7 @@
 # Hunting System Edge Cases & Bulletproof Solutions
 
+**Do not implement from this file.** It was written before the hunting party. The current hunt is `bible/hunting.md`. Rows below that say "flee from the centroid" or "a missed spear is the only landing" are out of date.
+
 **Purpose:** Identify every edge case before implementing the hunting system, with concrete solutions.
 
 ---

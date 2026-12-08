@@ -10,6 +10,8 @@ const CorpseJobs = preload("res://scripts/systems/corpse_job_service.gd")
 const FightOverScript = preload("res://scripts/systems/fight_over.gd")
 const NPCRoleBodyScript = preload("res://scripts/npc/npc_role_body.gd")
 const SoundDetection = preload("res://scripts/systems/sound_detection.gd")
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
+const HuntStyleScript = preload("res://scripts/ai/hunt_style.gd")
 
 # Uses global WalkAnimation (class_name in walk_animation.gd)
 
@@ -307,6 +309,7 @@ func _try_join_clan_from_claim(skip_herd_release: bool = false) -> bool:
 		# CRITICAL: Sheep/goat/woman get building assignment immediately (clan block also runs, but immediate = smoother)
 		if (npc_type == "sheep" or npc_type == "goat" or npc_type == "woman") and not skip_herd_release:
 			_check_and_assign_to_building()
+		refresh_migration()
 		return true
 	return false
 
@@ -350,6 +353,22 @@ func get_my_land_claim() -> Node:
 		_cached_land_claim_clan = clan
 		return fallback_campfire
 	return null
+
+
+## Sheep/goat that already joined a home claim keep clan when a herder dies.
+## En-route (no home claim) may be cleared. Women keep the old clear-if-clanned behavior.
+func should_clear_clan_on_herder_death() -> bool:
+	var kind: String = str(npc_type if npc_type != null else "")
+	if kind == "woman":
+		return clan_name != ""
+	if kind != "sheep" and kind != "goat":
+		return false
+	if clan_name == "":
+		return false
+	var home: Node = get_my_land_claim()
+	if home != null and is_instance_valid(home):
+		return false
+	return true
 
 
 func invalidate_land_claim_cache() -> void:
@@ -618,6 +637,8 @@ func try_begin_raid_capture(leader: Node2D, stole_goal: String, victim_brain: Va
 
 func _start_herd(new_herder: Node2D) -> void:
 	"""Start being herded by a new herder. HerdableComponent owns woman/sheep/goat herd state."""
+	if new_herder and new_herder.has_meta("hunt_joined") and bool(new_herder.get_meta("hunt_joined")):
+		return
 	var hc = get_herdable()
 	if hc:
 		hc.attach(new_herder)
@@ -637,8 +658,7 @@ func _start_herd(new_herder: Node2D) -> void:
 	is_herded = true
 	herder = new_herder
 	herd_mentality_active = true
-	if has_method("is_migratory") and is_migratory():
-		pause_migration()
+	refresh_migration()
 	if HerdManager:
 		HerdManager.register_follower(new_herder, self)
 	if new_herder and is_instance_valid(new_herder) and "herded_count" in new_herder:
@@ -694,8 +714,7 @@ func _clear_herd(reason: String = "") -> void:
 		herd_mentality_active = false
 	if clan_name == "" and ChunkUtils:
 		_init_chunk_roaming()
-	if is_migratory() and is_herdable_type:
-		resume_migration()
+	refresh_migration()
 	if was_ordered:
 		var phi := get_node_or_null("/root/PartyHuntInstrument")
 		if phi and phi.has_method("on_follow_cleared"):
@@ -711,6 +730,13 @@ func become_wild() -> void:
 	if repro and repro.has_method("cancel_pregnancy") and repro.get("is_pregnant"):
 		repro.cancel_pregnancy("went_wild")
 	set_clan_name("", "become_wild")
+	# An empty set normally keeps the saved clan so a glitch can recover it.
+	# Going wild is the real clear: the next read must not put the clan back.
+	if has_meta("clan_name"):
+		remove_meta("clan_name")
+	if has_meta("land_claim_clan_name"):
+		remove_meta("land_claim_clan_name")
+	clan_name = ""
 	_cached_land_claim = null
 	_cached_land_claim_clan = ""
 	defend_target = null
@@ -735,6 +761,7 @@ func become_wild() -> void:
 	elif fsm_node and fsm_node.has_method("_evaluate_states"):
 		fsm_node.evaluation_timer = 0.0
 		fsm_node._evaluate_states()
+	refresh_migration()
 
 
 # State memory with validation: get/set/validate so states can resume after interruption
@@ -1450,6 +1477,27 @@ func _exit_tree() -> void:
 		OccupationSystem.unassign(self, "exited_tree")
 
 
+func _tick_spear_pickup(delta: float) -> void:
+	if npc_type != "caveman" and npc_type != "clansman":
+		return
+	if is_in_group("player"):
+		return
+	var spear_state: String = ""
+	if fsm and fsm.has_method("get_current_state_name"):
+		spear_state = str(fsm.get_current_state_name())
+	const ThrownPickup = preload("res://scripts/combat/thrown_projectile.gd")
+	if not ThrownPickup.has_ground_spear():
+		return
+	if not ThrownPickup.spear_pickup_allowed(spear_state):
+		return
+	var wait: float = float(get_meta("_spear_pickup_wait", 0.0)) - delta
+	if wait > 0.0:
+		set_meta("_spear_pickup_wait", wait)
+		return
+	set_meta("_spear_pickup_wait", 0.25)
+	ThrownPickup.try_pickup_spear(self)
+
+
 func _deer_update_fright_meter_try_flee(delta: float) -> void:
 	if npc_type != "deer" or delta <= 0.0:
 		return
@@ -1621,6 +1669,7 @@ func _physics_tick(delta: float) -> void:
 	_update_wants(delta)
 
 	_deer_update_fright_meter_try_flee(delta)
+	_tick_spear_pickup(delta)
 
 	# Apply buffs/debuffs
 	_apply_buffs_debuffs(delta)
@@ -1679,7 +1728,13 @@ func _physics_tick(delta: float) -> void:
 		_decision_accum = 0.0
 	
 	# The clan leader is not a follower. A leftover order must not spin the party state.
-	if npc_type == "caveman" and (is_herded or follow_is_ordered):
+	# A caveman in the hunting party, behind the leader, keeps Follow until the throw.
+	var hunt_follower: bool = bool(get_meta("hunt_joined", false))
+	if hunt_follower:
+		var claim_now: Node = get_my_land_claim()
+		if claim_now != null and claim_now.get_meta("hunt_party_leader", null) == self:
+			hunt_follower = false
+	if npc_type == "caveman" and (is_herded or follow_is_ordered) and not hunt_follower:
 		if is_herded:
 			_clear_herd("leader_not_follower")
 		follow_is_ordered = false
@@ -2530,6 +2585,12 @@ func _keep_inside_land_claim() -> void:
 	# Keep clan members inside their land claim - they cannot leave on their own
 	# CAVEMEN CAN LEAVE - they need to gather and herd women outside their land claim
 	# Only women and other NPCs in clans are restricted to stay inside
+	# Corpses stay where they fell. Future raid carry sets leash_broken or raid_prize to skip this clamp.
+	if is_dead() or (has_meta("is_corpse") and bool(get_meta("is_corpse"))):
+		velocity = Vector2.ZERO
+		return
+	if (has_meta("leash_broken") and bool(get_meta("leash_broken"))) or (has_meta("raid_prize") and bool(get_meta("raid_prize"))):
+		return
 	if clan_name == "":
 		return  # Not in a clan, no restriction
 	
@@ -3019,15 +3080,47 @@ func is_predator_npc() -> bool:
 
 
 func pause_migration() -> void:
-	migration_active = false
+	refresh_migration()
 
 
 func resume_migration() -> void:
-	if is_migratory() and migration_entry_side != 0:
-		migration_active = true
+	refresh_migration()
+
+
+## The crossing is on only for a wild sheep or goat that nobody is herding.
+func refresh_migration() -> void:
+	var kind := str(npc_type).to_lower()
+	var herdable_kind := kind == "sheep" or kind == "goat"
+	var clan := clan_name.strip_edges()
+	migration_active = herdable_kind and migration_entry_side != 0 and clan == "" and not is_herded
 
 
 ## Apply wild classification from NPCConfig; call after npc_type/global_position valid. Migratory expects migration_entry_side/exit_x set first when using despawn corridor.
+func begin_deer_stock_entry(chunk: Vector2i, goal: Vector2) -> void:
+	set_meta("deer_stock_chunk", chunk)
+	set_meta("deer_stock_goal", goal)
+	_begin_stock_stay(goal)
+
+
+## A sheep or goat that walks in to restock a chunk stays there. It does not take a crossing.
+func begin_livestock_stock_entry(chunk: Vector2i, goal: Vector2) -> void:
+	set_meta("livestock_stock_chunk", chunk)
+	set_meta("livestock_stock_goal", goal)
+	_begin_stock_stay(goal)
+
+
+func _begin_stock_stay(goal: Vector2) -> void:
+	migration_entry_side = 0
+	migration_exit_x = 0.0
+	_apply_wild_profile()
+	if NPCConfig:
+		wild_movement = NPCConfig.WildMovement.TERRITORIAL
+	migration_active = false
+	territorial_anchor = goal
+	territorial_radius = 640.0
+	_init_chunk_roaming()
+
+
 func _apply_wild_profile() -> void:
 	if not NPCConfig:
 		return
@@ -3038,7 +3131,7 @@ func _apply_wild_profile() -> void:
 	is_herdable_type = bool(profile.get("herdable", false))
 	is_defensive = bool(profile.get("defensive", false))
 	if is_migratory():
-		migration_active = (migration_entry_side != 0) and not is_herded
+		refresh_migration()
 		if ChunkUtils:
 			roam_radius = ChunkUtils.ROAM_RADIUS
 	elif is_territorial_movement():
@@ -3350,14 +3443,14 @@ func _check_herd_break_distance() -> void:
 			"leader": herder_name,
 			"reason": "herder_died"
 		}, UnifiedLogger.Level.WARNING)
-		var npc_type_str: String = npc_type if npc_type else ""
-		if npc_type_str == "woman" or npc_type_str == "sheep" or npc_type_str == "goat":
-			if clan_name != "":
-				var old_clan = clan_name
-				set_clan_name("", "herder_died")
-				print("🔄 %s released from herd - became wild (herder died, was in clan: %s)" % [npc_name, old_clan])
-			else:
-				print("🔄 %s released from herd - became wild (herder died)" % npc_name)
+		if should_clear_clan_on_herder_death():
+			var old_clan = clan_name
+			set_clan_name("", "herder_died")
+			print("🔄 %s released from herd - became wild (herder died, was in clan: %s)" % [npc_name, old_clan])
+		elif (npc_type == "sheep" or npc_type == "goat") and clan_name != "":
+			print("🔄 %s released from herd - kept clan %s (herder died)" % [npc_name, clan_name])
+		else:
+			print("🔄 %s released from herd - became wild (herder died)" % npc_name)
 		_clear_herd()
 		if fsm and "evaluation_timer" in fsm:
 			fsm.evaluation_timer = 0.0
@@ -3856,6 +3949,12 @@ func _leader_line_color_for_follower(follower: Node) -> Color:
 	return YSortUtils.WORLD_OVERLAY_LINE_HERD_COLOR
 
 
+func _leader_line_width_for_follower(follower: Node) -> float:
+	if _follower_is_party_rts_line_follower(follower):
+		return YSortUtils.WORLD_OVERLAY_LINE_PARTY_WIDTH_PX
+	return YSortUtils.WORLD_OVERLAY_LINE_WIDTH_PX
+
+
 func _draw_leader_lines() -> void:
 	# Draw lines from this leader to all their followers
 	# Only for cavemen, clansmen, and player; skip when dead or when herded
@@ -3878,6 +3977,7 @@ func _draw_leader_lines() -> void:
 			continue
 		line.visible = true
 		line.default_color = _leader_line_color_for_follower(follower)
+		line.width = _leader_line_width_for_follower(follower)
 		line.points = PackedVector2Array([Vector2.ZERO, to_local(follower.global_position)])
 	for i in range(n, _leader_line_pool.size()):
 		_leader_line_pool[i].visible = false
@@ -3915,6 +4015,65 @@ func _ensure_leader_line(i: int) -> Line2D:
 		_leader_lines_container.add_child(line)
 		_leader_line_pool.append(line)
 	return _leader_line_pool[i]
+
+## Puts what he is carrying into the land claim's building inventory. Spears and stones stay. No-op until he is inside deposit range.
+func dump_hunt_cargo() -> void:
+	if (npc_type != "caveman" and npc_type != "clansman") or inventory == null:
+		return
+	var my_clan: String = get_clan_name()
+	if my_clan == "":
+		return
+	var land_claim: Node2D = _find_land_claim_for_deposit(my_clan)
+	if land_claim == null:
+		return
+	var claim_inventory = land_claim.get("inventory")
+	if claim_inventory == null:
+		return
+	var items_to_deposit: Dictionary = {}
+	var slot_n: int = inventory.slot_count
+	for i in slot_n:
+		var slot = inventory.slots[i]
+		if slot == null or not slot is Dictionary:
+			continue
+		var item_type = slot.get("type")
+		var item_count: int = int(slot.get("count", 0))
+		if item_type == null or item_count <= 0:
+			continue
+		if not HuntStyleScript.bag_holds_for_hunt(int(item_type)):
+			continue
+		items_to_deposit[item_type] = int(items_to_deposit.get(item_type, 0)) + item_count
+	if items_to_deposit.is_empty():
+		return
+	claim_inventory.consolidate_stacks()
+	var total_deposited: int = 0
+	var deposited_by_name: Dictionary = {}
+	for item_type in items_to_deposit:
+		var amount: int = int(items_to_deposit[item_type])
+		if amount <= 0 or not claim_inventory.can_add_item(item_type, amount):
+			continue
+		if not claim_inventory.add_item(item_type, amount):
+			continue
+		if not inventory.remove_item(item_type, amount):
+			claim_inventory.remove_item(item_type, amount)
+			continue
+		if ResourceData.is_food(item_type):
+			ClaimFoodAudit.record(
+				land_claim,
+				claim_inventory,
+				item_type as ResourceData.ResourceType,
+				amount,
+				"npc_deposit",
+				{"npc": npc_name, "npc_type": npc_type}
+			)
+		total_deposited += amount
+		var res_nm: String = ResourceData.get_resource_name(item_type)
+		deposited_by_name[res_nm] = int(deposited_by_name.get(res_nm, 0)) + amount
+	if total_deposited <= 0:
+		return
+	var pi_dep = get_node_or_null("/root/PlaytestInstrumentor")
+	if pi_dep and pi_dep.is_enabled() and pi_dep.has_method("deposit_completed"):
+		pi_dep.deposit_completed(npc_name, my_clan, deposited_by_name, total_deposited, npc_type)
+
 
 # SIMPLIFIED AUTO-DEPOSIT: Clean flow - Check → Find claim → Group items → Deposit → Done
 func _check_and_deposit_items() -> void:
@@ -4074,6 +4233,15 @@ func _check_and_deposit_items() -> void:
 			if pi_add and pi_add.is_enabled() and pi_add.has_method("deposit_failed"):
 				pi_add.deposit_failed(npc_name, my_clan, "claim_inventory_full", item_type as int, amount)
 			break
+		if land_claim and ResourceData.is_food(item_type):
+			ClaimFoodAudit.record(
+				land_claim,
+				claim_inventory,
+				item_type as ResourceData.ResourceType,
+				amount,
+				"npc_deposit",
+				{"npc": npc_name, "npc_type": npc_type}
+			)
 		
 		# Then remove from NPC inventory (this handles multiple slots automatically)
 		if not inventory.remove_item(item_type, amount):
@@ -4389,7 +4557,8 @@ func _check_and_assign_to_building() -> void:
 					if npc_type == "woman" and int(target.get("building_type")) == int(ResourceData.ResourceType.LIVING_HUT):
 						HutWomanWorkPresence.steer_to_hut_foot(self)
 					elif steering_agent:
-						steering_agent.set_wander(global_position, 50.0)
+						var graze_at: Vector2 = target.global_position if target is Node2D else global_position
+						steering_agent.set_wander(graze_at, 96.0)
 		return
 	# No assignment - retry throttle
 	var now: float = Time.get_ticks_msec() / 1000.0
@@ -4789,7 +4958,20 @@ func serialize_to_sleep_data() -> Dictionary:
 		"position": global_position,
 		"hp": hp,
 		"hunger_percent": hunger_pct,
+		"pen_building_id": _pen_building_id_for_sleep(),
 	}
+
+
+func _pen_building_id_for_sleep() -> int:
+	if not is_inside_tree():
+		return 0
+	var occ: Node = get_tree().root.get_node_or_null("OccupationSystem")
+	if occ == null or not occ.has_method("get_workplace"):
+		return 0
+	var workplace: Variant = occ.call("get_workplace", self)
+	if workplace is Node and is_instance_valid(workplace) and workplace.has_method("is_pen_hut") and workplace.call("is_pen_hut"):
+		return workplace.get_instance_id()
+	return 0
 
 
 func apply_sleep_data(data: Dictionary) -> void:

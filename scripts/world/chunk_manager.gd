@@ -193,6 +193,8 @@ func _load_chunk(chunk: Vector2i) -> void:
 		_spawn_clans(root, chunk, data.get("clans", []))
 	if _main and _main.has_method("_spawn_wildlife_for_loaded_chunk"):
 		_main.call("_spawn_wildlife_for_loaded_chunk", chunk)
+	if _main and _main.has_method("note_deer_stock_chunk"):
+		_main.call("note_deer_stock_chunk", chunk)
 	if _main and _main.has_method("_spawn_wild_women_for_loaded_chunk"):
 		_main.call("_spawn_wild_women_for_loaded_chunk", chunk, data.get("wild_women", []))
 	var sleep_mgr: Node = get_node_or_null("/root/NPCSleepManager")

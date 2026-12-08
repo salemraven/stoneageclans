@@ -159,7 +159,9 @@ Everything under **[future implementations/](future%20implementations/)** — vi
 | Guide | Topic |
 |-------|--------|
 | [godot_save_scene_help.md](godot_save_scene_help.md) | Editor save conflicts |
-| **[UI.md](UI.md)** | **Canon** — look, layout, keys, **drag-and-drop**, compact stockpile, **remembered window positions** (Sep 2026) |
+| **[UI.md](UI.md)** | **Canon** — look, layout, keys, **drag-and-drop**, horn vs flag desk (Dec 2026) |
+| **[menu_map.md](menu_map.md)** | **All menus** — open/close, tier, status, UI roadmap |
+| **[clan_plan_desk.md](clan_plan_desk.md)** | **Plan desk** at Tier 2 flag — hunt/raid expeditions + clan XP (not built) |
 | **[party_ui.md](party_ui.md)** | **H** circle: Follow, Raid, or Hunt, then modes plus **Break**. Not built. Fix standing speed and Hide/Ambush cover first. Dock plan is scrap in that file. |
 | [rts.md](rts.md) | RTS **as implemented today** + pointer to party_ui |
 | [UI_IMPLEMENTATION_STATUS.md](UI_IMPLEMENTATION_STATUS.md) | **Stale** checklist — do not follow “1 item per drag” |

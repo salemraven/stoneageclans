@@ -3,6 +3,7 @@ class_name BuildingInventoryUI
 
 const CampfireScript = preload("res://scripts/campfire.gd")
 const HutSpecialtyScript = preload("res://scripts/buildings/hut_specialty.gd")
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
 
 # Icons for occupation slots
 const WOMAN_ICON: Texture2D = preload("res://assets/sprites/woman.png")
@@ -774,6 +775,10 @@ func _handle_deposit_drop() -> void:
 	var ok: bool = inventory_data.add_item(t, amt, q)
 	var main: Node = get_tree().get_first_node_in_group("main")
 	var pui: PlayerInventoryUI = main.player_inventory_ui as PlayerInventoryUI if main and main.get("player_inventory_ui") else null
+	if ok and ResourceData.is_food(t):
+		var stock_building: Node = land_claim if land_claim else campfire
+		if stock_building:
+			ClaimFoodAudit.record(stock_building, inventory_data, t, amt, "player_drag_deposit")
 	if ok:
 		drag_manager.complete_drop(null)
 		_update_all_slots()
@@ -1150,6 +1155,7 @@ func _update_living_hut_info() -> void:
 			woman = assigned as Node
 	if not woman or not is_instance_valid(woman):
 		info_lines.append("No woman assigned")
+		_append_pen_feed(info_lines)
 		character_info_label.text = "\n".join(info_lines)
 		return
 	var woman_name: String = woman.get("npc_name") if woman.get("npc_name") != null else "Unknown"
@@ -1200,6 +1206,7 @@ func _update_living_hut_info() -> void:
 				info_lines.append("Status: %s" % str(summary.get("block_reason", "Blocked")))
 			var buf: float = float(summary.get("calorie_buffer_days", 0.0))
 			info_lines.append("Clan food buffer: %.1f days" % buf)
+		_append_pen_feed(info_lines)
 	elif building.building_type in [ResourceData.ResourceType.FARM, ResourceData.ResourceType.DAIRY_FARM]:
 		var animal_count: int = 0
 		if building.has_method("_count_occupied_animals"):
@@ -1220,6 +1227,24 @@ func _update_living_hut_info() -> void:
 			info_lines.append("Buffer: %.1f days" % building.get_animal_calorie_days_buffer())
 	
 	character_info_label.text = "\n".join(info_lines)
+
+func _append_pen_feed(info_lines: Array[String]) -> void:
+	if building == null or not building.has_method("is_pen_hut") or not building.is_pen_hut():
+		return
+	var counts: Vector2i = HutSpecialtyScript.pen_headcount(building)
+	var daily := int(building.animal_daily_calorie_drain()) if building.has_method("animal_daily_calorie_drain") else 0
+	info_lines.append("")
+	info_lines.append("-- Animal Feed --")
+	info_lines.append("Animals: %d sheep, %d goats" % [counts.x, counts.y])
+	info_lines.append("Uses: %s kcal/day" % _format_calories(daily))
+	info_lines.append("Food: %s / %s kcal" % [
+		_format_calories(int(building.animal_calories)),
+		_format_calories(int(building.animal_calories_max))
+	])
+	if building.has_method("get_animal_calorie_days_buffer"):
+		info_lines.append("Buffer: %.1f days" % building.get_animal_calorie_days_buffer())
+	info_lines.append("Fed from fiber and grain in this hut.")
+
 
 func show_inventory() -> void:
 	# The click that opens this panel also sends a mouse-up. Main must not treat that as "click away".
@@ -2069,6 +2094,8 @@ func _on_specialize_pressed(kind: String) -> void:
 		return
 	if building.specialize_hut(kind):
 		_update_title()
+		_build_occupation_slots()
+		_update_occupation_slots()
 		_refresh_hut_specialty_controls()
 	else:
 		var reason := _specialty_pay_reason()
@@ -2081,6 +2108,8 @@ func _on_dismantle_specialty_pressed() -> void:
 		return
 	if building.dismantle_hut_production():
 		_update_title()
+		_build_occupation_slots()
+		_update_occupation_slots()
 		_refresh_hut_specialty_controls()
 
 
@@ -2468,7 +2497,9 @@ func try_drop_npc_from_map(global_pos: Vector2, npc: Node) -> bool:
 	for i in animal_slots_ui.size():
 		var slot = animal_slots_ui[i]
 		if slot and is_instance_valid(slot) and Rect2(slot.get_global_rect()).has_point(global_pos):
-			if npc_type != want_animal:
+			if building.has_method("accepts_pen_animal") and building.accepts_pen_animal(npc_type):
+				pass
+			elif npc_type != want_animal:
 				return false
 			if OccupationSystem:
 				OccupationSystem.force_assign(npc, building, i, "animal")
@@ -2493,8 +2524,10 @@ func _handle_npc_drop_on_occupation_slot(slot_index: int, is_woman: bool) -> voi
 			main.set("clicked_npc", null)
 			return
 	else:
+		var dropped_kind := str(dragged_npc.get("npc_type"))
 		var want = building.get_animal_type_for_building()
-		if dragged_npc.get("npc_type") != want:
+		var pen_ok := building.has_method("accepts_pen_animal") and building.accepts_pen_animal(dropped_kind)
+		if not pen_ok and dropped_kind != want:
 			main.set("clicked_npc", null)
 			return
 	var npc_clan: String = dragged_npc.get_clan_name() if dragged_npc.has_method("get_clan_name") else (dragged_npc.get("clan_name") if "clan_name" in dragged_npc else "")
@@ -2551,8 +2584,8 @@ func _update_occupation_slots() -> void:
 			continue
 		if i < building.animal_slots.size():
 			var npc = building.animal_slots[i]
-			var animal_type = building.get_animal_type_for_building()
 			if npc != null and is_instance_valid(npc):
+				var animal_type := str(npc.get("npc_type"))
 				icon.texture = SHEEP_ICON if animal_type == "sheep" else GOAT_ICON
 				icon.visible = true
 			else:

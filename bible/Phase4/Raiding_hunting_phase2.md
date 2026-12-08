@@ -1,5 +1,11 @@
 # Raiding & hunting — Phase 2 (in-game backlog)
 
+**The hunting party as it is now:** [`bible/hunting.md`](../hunting.md). Do not rebuild a row from this file if hunting.md already has it.
+
+**Shipped, and not open work:** the deer picks an open heading (A3). A hit deer stays slow. The short pant is only for a deer that was not hit. A thrown spear spooks, at the man and at the aim point. A landed spear breaks or stays on the ground for a clansman to walk onto. Aim, the last spear, who thrusts, going past the deer, and a second deer are in the hunting doc.
+
+**Still not taken from the old ideas:** a pause before the deer bolts, a delay before the next deer bolts, graze / alert / nervous as separate states, and the player's Hunt circle.
+
 **Parent doc:** [`raiding_hunting.md`](raiding_hunting.md)
 
 **Focus:** Only items we can **ship in the Stone Age Clans codebase** — incremental changes on top of **ClanBrain**, **`hunt_state` / `raid_state`**, **`party`**, **`FormationUtils`**, **`flee_prey_state`**, **sound**, and **land claim**. Bigger fantasies (full ecology, wind/scent simulation) stay in **§8 Future** so they don’t bloat near-term scope.
@@ -31,8 +37,8 @@
 | ID | Feature | What to implement | Touchpoints |
 |----|---------|-------------------|-------------|
 | **A1** | **Prey pressure (prey-side)** | One accumulated scalar (0–100-style) from **visible threats** + decay; map to **few** substates (graze / alert / nervous / flee) instead of binary detect→flee. **Partial (shipped):** **`deer_fright_*`** meter + forced **`flee_prey`** — still one flee state, no separate graze/alert substates yet. | **`npc_base.gd`**, **`flee_prey_state.gd`**, **`perception_area.gd`**, **`sound_detection.gd`**, **`NPCConfig`** |
-| **A2** | **Prey stamina** | Drain while sprinting in flee; recover when calm; cap speed / turn rate when low (**winded** hooks). **Partial:** burst vs winded speed multipliers (**`deer_flee_burst_speed_mult`** / **`deer_winded_speed_mult`**); no dedicated stamina pool yet. | **`flee_prey_state.gd`**, **`npc_base` / `steering_agent`** |
-| **A3** | **Directional flee** | Replace “always away from centroid” with **scored candidate directions** (away from humans, toward open space, soft herd bias) — cheap dot-product scoring, no navmesh requirement. | `flee_prey_state.gd` |
+| **A2** | **Prey stamina** | **Partial.** A hit deer stays slow (`hunt_deer_tire_stamina`). That is shipped in `bible/hunting.md`. Do not replace it with a pant and then a sprint. An unhit deer still pants for about 3 seconds after a long run. | **`flee_prey_state.gd`**, **`npc_base` / `steering_agent`** |
+| **A3** | **Directional flee** | **Shipped.** See `bible/hunting.md`. Eight headings, rescore about every 0.35s, men waiting past the deer do not count. No herd-bias seek and no navmesh. | `flee_prey_state.gd` |
 | **A4** | **Hunt LOOTING** | Replace short timer with **corpse / loot spawn** (or pickup task) + **one** log line (PlaytestInstrumentor / SESSION) for tuning. | `hunt_state.gd`, corpse/loot pipeline, `CorpseConfig` |
 | **A5** | **Combat exit cleanup** | Audit **`hunt_after_combat`**, **`combat_target`**, agro meter when leaving hunt or combat so hunters don’t stick in combat after prey dies. | `hunt_state.gd`, `combat_state.gd` |
 | **A6** | **Telemetry** | Structured events: `hunt_phase_change`, `raid_phase_change`, `hunt_cancel(reason)`, `raid_cancel(reason)` with clan + target ids (optional JSONL). | `PlaytestInstrumentor`, `clan_brain.gd` cancel paths |
@@ -104,8 +110,9 @@ Players (or you in logs) describe hunts/raids as **cut off**, **too loud**, **th
 
 ## Related docs
 
+- [`../hunting.md`](../hunting.md) — the hunting party as it is now
 - [`raiding_hunting.md`](raiding_hunting.md)
-- [`docs/hunting_system_edge_cases.md`](../../docs/hunting_system_edge_cases.md) — add when locking edge cases
+- [`docs/hunting_system_edge_cases.md`](../../docs/hunting_system_edge_cases.md) — old notes. Do not implement from it.
 
 ---
 
@@ -116,3 +123,4 @@ Players (or you in logs) describe hunts/raids as **cut off**, **too loud**, **th
 | 2026-05-01 | Initial phase 2 roadmap. |
 | 2026-05-02 | **Trimmed to in-game tiers only**; removed chat paste; merged hunt, raid, and animal/migration items into A–D + future §8. |
 | 2026-05-06 | Clan **insanity / enlightenment** idea moved to `bible/future implementations/clan_insanity_enlightenment.md` (removed from §8 here). |
+| 2026-11-27 | Hunting party moved to `bible/hunting.md`. A3 marked shipped. Hit-deer stay-slow, spear sound, and spear break-or-pickup are not open rows. |

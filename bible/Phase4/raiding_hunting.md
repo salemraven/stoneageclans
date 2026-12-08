@@ -78,11 +78,13 @@ Same **hide / cover** behavior as ambush setup, but **no** “everyone jumps whe
 
 ## 5. Deer, flight, and sound (prey loop)
 
-- **Deer** use **`npc_type == "deer"`** on **`NPCBase`**: **not herdable**. The FSM **`flee_prey`** state runs **`flee_prey_state.gd`** — panicked run from human **centroid** steering + optional **sound** spook.
+The deer's heading, the spear sound, and a spear that breaks or stays on the ground are in **`bible/hunting.md`**. This list is the older prey loop. Where it says he runs straight from the centroid, the hunting doc wins.
+
+- **Deer** use **`npc_type == "deer"`** on **`NPCBase`**: **not herdable**. The FSM **`flee_prey`** state runs **`flee_prey_state.gd`**. He picks an open heading away from the people who count. Men waiting past the deer do not count.
 - **Threats:** Player, cavemen, clansmen, and women inside **`DetectionArea`** counts are turned into a **centroid** in **`PerceptionArea.get_deer_threat_centroid`**. A **distance fallback** ensures the **player** still counts **inside visual range** if **`body_entered` overlap misses**.
 - **“Fright” meter** (`NPCBase.deer_fright_meter`): accumulates while humans register in range (fill **`deer_fright_fill_per_sec`**, faster when the **player is closer**), decays when safe / herded (**`deer_fright_decay_per_sec`**). Crossing **`deer_fright_flee_at`** (against **`deer_fright_meter_max`**) forces **`flee_prey`** so approach feels like mounting pressure—not one frame.
 - **Sound:** Loud ambient events vs **`deer_sound_threshold`** still contribute to **`flee_prey.can_enter()`** / ongoing threat checks inside **`flee_prey_state`** (`SoundDetection`).
-- **Panic:** Starting flee emits a **`deer_panic`** sound so nearby deer can chain-react (**`deer_panic_spread_*`** radius / delays).
+- **Panic:** Starting flee emits a **`deer_panic`** sound. The **`deer_panic_spread_*`** radius and delay are in config and are not read. Nearby deer hear the sound through the normal hearing check.
 - **Burst sprint:** **`deer_flee_burst_speed_mult`** applies during **burst** phase on **`SteeringAgent`**; **winded** phase uses **`deer_winded_speed_mult`**; **`exit`** / leaving state restores **`original_max_speed`**.
 - **Stats / tuning (`NPCConfig`, hunting group):** `deer_base_speed`, `deer_hp`, **`deer_perception_visual`**, **`deer_sound_threshold`**, **`deer_fright_*`**, **`deer_flee_burst_speed_mult`**, **`deer_flee_duration_sec`**, **`deer_winded_*`**, footstep volumes.
 - **Loot:** **`CorpseConfig`** includes **`deer`** → meat / hide (similar drop pattern to domestic animals when butchered elsewhere).
@@ -91,8 +93,10 @@ Same **hide / cover** behavior as ambush setup, but **no** “everyone jumps whe
 
 ## 6. AI clans (same systems)
 
+The hunting party is **`bible/hunting.md`**.
+
 - **ClanBrain** raises hunt intent from **Area of Hunt** targets that are **wild prey only** (**deer**, **mammoth** — `NPCConfig.WildRole.PREY`). **Sheep and goat stay herd-only** (`herd_wildnpc`); they must not appear in the hunt list (`land_claim._is_huntable_wild_in_aoh`).
-- **Doctrine stub:** For **deer**, if prey is **far** from the claim, **`use_stalk_approach`** can be set so **`hunt_state`** marks hunters **`is_stalking`** while closing — quieter approach until they’re near.
+- A deer far from the flag can still take **`use_stalk_approach`**. That arc is not the same as hunting the deer the normal way.
 
 ---
 
@@ -113,7 +117,8 @@ Same **hide / cover** behavior as ambush setup, but **no** “everyone jumps whe
 
 ## 8. Related docs
 
-- **`bible/Phase4/Raiding_hunting_phase2.md`** — Deeper raid/hunt roadmap (phase 2: doctrine, telemetry, raid/hunt parity, guardrails).
+- **`bible/hunting.md`** — the hunting party as it is now.
+- **`bible/Phase4/Raiding_hunting_phase2.md`** — old backlog. Shipped rows are marked there. Do not rebuild them.
 - **`bible/rts.md`** — Full RTS reference including **§11a** (modes).
 - **`bible/rtsguide.md`** — Player-facing RTS overview (selection, drag, hostile).
 - **`bible/wildlife_movement.md`** — Migratory vs territorial wild NPCs, chunk spawn, **deer flight / fright / debug JSONL**.

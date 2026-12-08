@@ -2,8 +2,8 @@ extends Node
 
 # Autoload: CorpseConfig - Yields per NPC type when butchered (meat, hide, bone)
 static var YIELDS: Dictionary = {
-	"sheep": {"meat": 2, "hide": 1, "bone": 0},
-	"goat": {"meat": 2, "hide": 1, "bone": 0},
+	"sheep": {"meat": 3, "hide": 1, "bone": 1},
+	"goat": {"meat": 3, "hide": 1, "bone": 1},
 	"deer": {"meat": 5, "hide": 4, "bone": 3},
 	"woman": {"meat": 2, "hide": 1, "bone": 2},
 	"caveman": {"meat": 3, "hide": 1, "bone": 2},

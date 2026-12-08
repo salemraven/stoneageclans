@@ -9,6 +9,7 @@ const AbstractSlaughterScript = preload("res://scripts/systems/abstract_slaughte
 const ClanFoodBufferScript = preload("res://scripts/systems/clan_food_buffer.gd")
 const HutSpecialtyScript = preload("res://scripts/buildings/hut_specialty.gd")
 const HutCarryScript = preload("res://scripts/buildings/hut_carry.gd")
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
 
 const FOOD_FEED_PRIORITY: Array = [
 	ResourceData.ResourceType.COOKED_MEAT,
@@ -184,6 +185,7 @@ static func _run_passive_production(
 			break
 		inventory.remove_item(ResourceData.ResourceType.MEAT, 1)
 		inventory.add_item(ResourceData.ResourceType.COOKED_MEAT, 1)
+		ClaimFoodAudit.record(claim, inventory, ResourceData.ResourceType.COOKED_MEAT, 1, "settlement_cook")
 		events["produced"].append({
 			"building_type": "campfire",
 			"item_type": ResourceData.ResourceType.COOKED_MEAT,
@@ -245,6 +247,8 @@ static func _advance_asleep_specialty_huts(claim: Node, elapsed_sec: float, even
 			continue
 		if int(building.get("building_type")) != int(ResourceData.ResourceType.LIVING_HUT):
 			continue
+		if str(building.get("hut_specialty")) == "pen" and building.has_method("apply_feed_elapsed"):
+			building.call("apply_feed_elapsed", elapsed_sec)
 		if HutSpecialtyScript.advance_if_asleep(building, elapsed_sec):
 			events["produced"].append({
 				"building_type": "hut_specialty",

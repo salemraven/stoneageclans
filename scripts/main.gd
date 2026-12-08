@@ -4,6 +4,8 @@ const SoundDetection = preload("res://scripts/systems/sound_detection.gd")
 const CorpseHarvestScript = preload("res://scripts/systems/corpse_harvest.gd")
 const ThrownProjectile = preload("res://scripts/combat/thrown_projectile.gd")
 const PlayerMovementDebugOverlayScript = preload("res://scripts/debug/player_movement_debug_overlay.gd")
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
+const LivestockSlaughter = preload("res://scripts/systems/livestock_slaughter.gd")
 
 # Phase 3: Land claims cache signals
 signal land_claims_changed  # Emitted when land claims are added or removed
@@ -53,13 +55,14 @@ const EAT_MOVE_CANCEL := 20.0
 var nearby_building: Node = null  # Building player is near (LandClaim or BuildingBase)
 var nearby_corpse: Node = null  # Corpse player is near (for looting)
 var nearby_travois_ground: Node = null  # Placed travois on ground
-# Corpse butcher: gather meat from sheep/goat with stone blade in left hand
+# Corpse butcher: gather meat from sheep/goat with Oldowan or blade in either hand
 var butchering_corpse: Node = null
 var butcher_timer: float = 0.0
 const BUTCHER_DURATION: float = 1.0
 const CORPSE_DESPAWN_SEC: float = 120.0  # Corpse despawns after this many seconds without player interaction
 const PLAYER_NEARBY_CHECK_SEC: float = 0.1
 var _player_nearby_check_accum: float = 0.0
+var _deer_stock_accum: float = 0.0
 var butcher_start_pos: Vector2 = Vector2.ZERO
 const BUTCHER_MOVE_CANCEL: float = 20.0
 
@@ -189,6 +192,8 @@ const CAMPFIRE_ALLOWED_BUILDING_TYPES: Array = [
 const PlayerSuccessionScript = preload("res://scripts/systems/player_succession.gd")
 const TRAVOIS_GROUND_SCENE = preload("res://scenes/TravoisGround.tscn")
 const NPC_SCENE = preload("res://scenes/NPC.tscn")
+const DeerStock = preload("res://scripts/systems/deer_stock.gd")
+const LivestockStock = preload("res://scripts/systems/livestock_stock.gd")
 const BUILDING_SCENE = preload("res://scenes/Building.tscn")
 const HutSpecialtyScript = preload("res://scripts/buildings/hut_specialty.gd")
 const DROPDOWN_MENU_UI_SCRIPT = preload("res://scripts/ui/dropdown_menu_ui.gd")
@@ -300,13 +305,31 @@ func _apply_playtest_world_seed_from_cli() -> void:
 		wgc.world_seed = seed_val
 
 
-## A cushion for the sped-up birth clock. Gathering still has to keep up after this is eaten.
-func _stock_player_claim_starter_food(building_inventory: InventoryData) -> void:
-	if building_inventory == null:
+## Optional dev cushion (--player-claim-starter-food). Normal play: empty pantry until clansmen deposit / settlement gather.
+func _stock_player_claim_starter_food(building_inventory: InventoryData, claim: Node) -> void:
+	if building_inventory == null or claim == null:
 		return
-	building_inventory.add_item(ResourceData.ResourceType.BERRIES, 120)
-	building_inventory.add_item(ResourceData.ResourceType.GRAIN, 80)
-	building_inventory.add_item(ResourceData.ResourceType.MEAT, 30)
+	if DebugConfig and not DebugConfig.enable_player_claim_starter_food:
+		return
+	ClaimFoodAudit.add_food(claim, building_inventory, ResourceData.ResourceType.BERRIES, 120, "player_bootstrap_starter")
+	ClaimFoodAudit.add_food(claim, building_inventory, ResourceData.ResourceType.GRAIN, 80, "player_bootstrap_starter")
+	ClaimFoodAudit.add_food(claim, building_inventory, ResourceData.ResourceType.MEAT, 30, "player_bootstrap_starter")
+
+
+func _maybe_stock_player_claim_starter_food(building_inventory: InventoryData, claim: Node) -> void:
+	_stock_player_claim_starter_food(building_inventory, claim)
+	ClaimFoodAudit.snapshot_pantry(claim, building_inventory, "player_land_claim_placed")
+
+
+func _audit_ai_claim_bootstrap_food(land_claim: Node) -> void:
+	if land_claim == null or not BalanceConfig:
+		return
+	var inv: InventoryData = land_claim.get("inventory") as InventoryData
+	if inv == null:
+		return
+	var amount: int = BalanceConfig.get_ai_claim_starting_food_berries()
+	if amount > 0:
+		ClaimFoodAudit.record(land_claim, inv, ResourceData.ResourceType.BERRIES, amount, "ai_bootstrap")
 
 
 func _new_land_claim_inventory() -> InventoryData:
@@ -438,6 +461,7 @@ func _spawn_replacement_caveman() -> void:
 		land_claim.inventory = _new_land_claim_inventory()
 	if BalanceConfig:
 		BalanceConfig.seed_ai_claim_starting_food(land_claim.inventory)
+		_audit_ai_claim_bootstrap_food(land_claim)
 	world_objects.add_child(land_claim)
 	_despawn_tallgrass_near(claim_pos, land_claim.radius)
 	_despawn_decorative_trees_near(claim_pos, land_claim.radius)
@@ -507,6 +531,7 @@ func spawn_seeded_ai_clan_at(
 		land_claim.inventory = create_land_claim_inventory_for_spawn()
 	if BalanceConfig:
 		BalanceConfig.seed_ai_claim_starting_food(land_claim.inventory)
+		_audit_ai_claim_bootstrap_food(land_claim)
 	parent.add_child(land_claim)
 	_despawn_tallgrass_near(claim_pos, land_claim.radius)
 	_despawn_decorative_trees_near(claim_pos, land_claim.radius)
@@ -823,6 +848,8 @@ func _ready() -> void:
 		_chain_test_prepare_hub(MILESTONE_CHAIN_HUB)
 
 	await _setup_npcs()
+	if DebugConfig and DebugConfig.enable_open_field:
+		_setup_open_field()
 	_give_starting_items()
 	_setup_debug_ui()
 	_setup_dev_balance_menu()
@@ -1358,6 +1385,11 @@ func _process(delta: float) -> void:
 		if player:
 			world.ensure_chunks_for_position(player.global_position, delta)
 	_process_weapon_ready_input()
+	_deer_stock_accum += delta
+	if _deer_stock_accum >= 1.0:
+		_deer_stock_accum = 0.0
+		DeerStock.tick(self)
+		LivestockStock.tick(self)
 	_player_nearby_check_accum += delta
 	if _player_nearby_check_accum >= PLAYER_NEARBY_CHECK_SEC:
 		_player_nearby_check_accum = 0.0
@@ -1365,7 +1397,7 @@ func _process(delta: float) -> void:
 		_check_nearby_corpses()
 		_check_nearby_travois_ground()
 	
-	# Corpse butcher: gather meat with blade in left hand (takes priority over resource gather)
+	# Corpse butcher: Oldowan or blade in either hand (takes priority over resource gather)
 	if butchering_corpse:
 		_process_butcher(delta)
 	elif Input.is_action_just_pressed("gather") and nearby_corpse and is_butcher_tool_equipped() and not Input.is_action_pressed("weapon_ready"):
@@ -1379,6 +1411,7 @@ func _process(delta: float) -> void:
 			butcher_start_pos = player.global_position
 			player.set("is_gathering", true)
 			active_collection_resource = null  # Prevent gatherable from also consuming gather
+			_start_butcher_progress()
 	elif Input.is_action_just_pressed("gather"):
 		if active_collection_resource != null and is_instance_valid(active_collection_resource):
 			if active_collection_resource.has_method("try_player_gather_press"):
@@ -1609,33 +1642,30 @@ func _input(event: InputEvent) -> void:
 							combat_strike.commit_strike(aim)
 							get_viewport().set_input_as_handled()
 							return
-				# Step 10: left-click hold on clansman → NPC drag; else → selection box
-				# Phase 4: When occupation drag allowed, only start npc_drag_source (never selection box)
+				# One click target. A person can be dragged. A hut, flag, or campfire does not open and does not start a selection box.
 				if not (drag_manager and drag_manager.is_dragging):
 					var mp := get_viewport().get_mouse_position()
 					if not _is_mouse_over_ui(mp):
-						var npc := _get_npc_under_cursor()
-						if npc and is_instance_valid(npc) and _is_npc_draggable(npc):
-							npc_drag_source = npc
+						var resolved := _resolve_click_target()
+						var picked: Variant = resolved.get("target")
+						var picked_type := str(resolved.get("target_type", "none"))
+						if picked_type == "npc" and picked is Node and is_instance_valid(picked) and _is_npc_draggable(picked):
+							npc_drag_source = picked
 							npc_drag_hold_timer = 0.0
 							if _is_building_occupation_drag_allowed():
-								UnifiedLogger.write_log_entry("Occupation drag start (map)", UnifiedLogger.Category.DRAG_DROP, UnifiedLogger.Level.DEBUG, {"npc_type": npc.get("npc_type")})
+								UnifiedLogger.write_log_entry("Occupation drag start (map)", UnifiedLogger.Category.DRAG_DROP, UnifiedLogger.Level.DEBUG, {"npc_type": picked.get("npc_type")})
+							get_viewport().set_input_as_handled()
+						elif picked_type == "npc" or picked_type == "building" or picked_type == "land_claim" or picked_type == "campfire":
+							get_viewport().set_input_as_handled()
 						elif not _is_building_occupation_drag_allowed():
-							# Don't start RTS box on campfire (LMB opens building inventory there)
-							if _get_campfire_under_cursor_world() == null:
-								selection_box_start = mp
-								selection_box_end = mp
-								selection_box_active = true
-								_selection_box_show()
+							selection_box_start = mp
+							selection_box_end = mp
+							selection_box_active = true
+							_selection_box_show()
 			else:
 				# LMB release
 				if selection_box_active:
-					var click_travel := selection_box_start.distance_to(selection_box_end)
 					_selection_box_complete()
-					if click_travel < 4.0:
-						var tapped := _get_npc_under_cursor()
-						if tapped:
-							_open_character_menu(tapped)
 					get_viewport().set_input_as_handled()
 					return
 				if npc_dragging:
@@ -1654,10 +1684,8 @@ func _input(event: InputEvent) -> void:
 						get_viewport().set_input_as_handled()
 						return
 				if npc_drag_source:
-					var tapped_npc := npc_drag_source
 					npc_drag_source = null
 					npc_drag_hold_timer = 0.0
-					_open_character_menu(tapped_npc)
 					get_viewport().set_input_as_handled()
 					return
 				# Bags and the person sheet stay open. Press I to close them.
@@ -1678,6 +1706,11 @@ func _input(event: InputEvent) -> void:
 				if npc_debug_ui and npc_debug_ui.debug_visible:
 					_try_select_npc_for_debug()
 
+func note_deer_stock_chunk(chunk: Vector2i) -> void:
+	DeerStock.on_chunk_loaded(self, chunk)
+	LivestockStock.on_chunk_loaded(self, chunk)
+
+
 func _check_nearby_buildings() -> void:
 	if not player:
 		return
@@ -1685,32 +1718,32 @@ func _check_nearby_buildings() -> void:
 	var player_pos := player.global_position
 	var closest_building: Node = null
 	var closest_distance := INF
-	
-	# Land claim stock opens anywhere inside the circle, not only on the totem.
 	var land_claims := get_cached_land_claims()
 	for claim in land_claims:
-		if claim is LandClaim:
-			var reach: float = float(claim.get("radius")) if claim.get("radius") != null else 400.0
-			var distance := player_pos.distance_to(claim.global_position)
-			if distance <= reach and distance < closest_distance:
-				closest_distance = distance
-				closest_building = claim
-		elif claim is CampfireScript:
+		if claim is CampfireScript:
 			var distance := player_pos.distance_to(claim.global_position)
 			if distance <= 100.0 and distance < closest_distance:
 				closest_distance = distance
 				closest_building = claim
-	
-	# Check all regular buildings (Oven, Living Hut, etc.)
-	var buildings := get_tree().get_nodes_in_group("buildings")
-	for bld in buildings:
+	for bld in get_tree().get_nodes_in_group("buildings"):
 		if bld is BuildingBase:
 			var distance := player_pos.distance_to(bld.global_position)
 			if distance <= 100.0 and distance < closest_distance:
 				closest_distance = distance
 				closest_building = bld
-	
-	nearby_building = closest_building
+	if closest_building != null:
+		nearby_building = closest_building
+		return
+	var flag: Node = null
+	var flag_distance := INF
+	for claim in land_claims:
+		if claim is LandClaim:
+			var reach: float = float(claim.get("radius")) if claim.get("radius") != null else 400.0
+			var distance := player_pos.distance_to(claim.global_position)
+			if distance <= reach and distance < flag_distance:
+				flag_distance = distance
+				flag = claim
+	nearby_building = flag
 
 func _check_nearby_travois_ground() -> void:
 	if not player:
@@ -1773,12 +1806,12 @@ func _check_nearby_corpses() -> void:
 
 func _process_butcher(delta: float) -> void:
 	if not butchering_corpse or not is_instance_valid(butchering_corpse):
-		_clear_butcher()
+		_clear_butcher(true)
 		return
 	# Cancel if player moved
 	var moved := player.global_position.distance_to(butcher_start_pos)
 	if moved > BUTCHER_MOVE_CANCEL:
-		_clear_butcher()
+		_clear_butcher(true)
 		return
 	butcher_timer += delta
 	if butcher_timer < BUTCHER_DURATION:
@@ -1796,11 +1829,28 @@ func _process_butcher(delta: float) -> void:
 			])
 	_clear_butcher()
 
-func _clear_butcher() -> void:
+func _start_butcher_progress() -> void:
+	if not player or not butchering_corpse or not is_instance_valid(butchering_corpse):
+		return
+	var disp: Node = player.get("eat_progress_display")
+	if disp == null or not disp.has_method("start_collection"):
+		return
+	var slice_type: int = CorpseHarvestScript.next_slice_type(butchering_corpse)
+	var icon: Texture2D = null
+	var icon_path: String = ResourceData.get_resource_icon_path(slice_type)
+	if icon_path != "":
+		icon = load(icon_path) as Texture2D
+	disp.start_collection(icon, BUTCHER_DURATION)
+
+
+func _clear_butcher(cancelled: bool = false) -> void:
 	butchering_corpse = null
 	butcher_timer = 0.0
 	if player:
 		player.set("is_gathering", false)
+		var disp: Node = player.get("eat_progress_display")
+		if disp and disp.has_method("stop_collection"):
+			disp.stop_collection(cancelled)
 
 func _configure_input() -> void:
 	_define_action("move_up", [KEY_W, KEY_UP])
@@ -1836,6 +1886,14 @@ func _define_action(action_name: StringName, keys: Array) -> void:
 func _give_starting_items() -> void:
 	if _npc_only_world:
 		print("NPC_ONLY_WORLD: skipping player starting items (no human avatar loop)")
+		return
+	if DebugConfig and DebugConfig.enable_open_field:
+		await get_tree().process_frame
+		add_building_item_to_player_inventory(ResourceData.ResourceType.CAMPFIRE)
+		if player_inventory_ui:
+			player_inventory_ui._update_all_slots()
+			player_inventory_ui._update_hotbar_slots()
+		print("OPEN FIELD: campfire in bag. No weapon or other starter loot.")
 		return
 	# Starter building plus weapon on right-hand hotbar slot (until gather/crafting loop is primary).
 	await get_tree().process_frame
@@ -2594,10 +2652,35 @@ func spawn_npc_from_sleep_data(data: Dictionary, parent: Node2D) -> void:
 	npc.global_position = data.get("position", Vector2.ZERO) as Vector2
 	if npc.has_method("apply_sleep_data"):
 		npc.call("apply_sleep_data", data)
+	_restore_pen_animal_from_sleep(npc, data)
 	if EntityRegistry and nid < 1:
 		EntityRegistry.register(npc)
 	call_deferred("_apply_placeholder_card_to_npc", npc)
 	npc.visible = true
+
+
+func _restore_pen_animal_from_sleep(npc: Node, data: Dictionary) -> void:
+	var pen_id := int(data.get("pen_building_id", 0))
+	if pen_id <= 0 or npc == null:
+		return
+	var kind := str(npc.get("npc_type")).to_lower()
+	if kind != "sheep" and kind != "goat":
+		return
+	var found: Object = instance_from_id(pen_id)
+	var building := found as BuildingBase
+	if building == null or not is_instance_valid(building) or not building.is_pen_hut():
+		return
+	if OccupationSystem == null or not OccupationSystem.has_method("force_assign"):
+		return
+	var slots: Variant = building.get("animal_slots")
+	if slots is not Array:
+		return
+	for i in slots.size():
+		var current: Variant = slots[i]
+		if current != null and is_instance_valid(current):
+			continue
+		OccupationSystem.force_assign(npc, building, i, "animal")
+		return
 
 
 func spawn_npcs_from_roster(roster: RefCounted, claim: Node2D) -> void:
@@ -3094,13 +3177,14 @@ func refund_throw_ammo(actor: Node) -> void:
 		hb.add_item(ResourceData.ResourceType.STONE, 1)
 
 
-func spawn_thrown_ground_item(type: ResourceData.ResourceType, spawn_pos: Vector2) -> void:
+func spawn_thrown_ground_item(type: ResourceData.ResourceType, spawn_pos: Vector2, merge_nearby: bool = true, visual_scale: Vector2 = Vector2.ZERO, visual_rotation: float = 0.0) -> void:
 	if world_objects == null:
 		return
-	for child in world_objects.get_children():
-		if child is GroundItem and is_instance_valid(child) and bool(child.get_meta("thrown_ammo", false)):
-			if child.item_type == type and child.global_position.distance_to(spawn_pos) < 28.0:
-				return
+	if merge_nearby:
+		for child in world_objects.get_children():
+			if child is GroundItem and is_instance_valid(child) and bool(child.get_meta("thrown_ammo", false)):
+				if child.item_type == type and child.global_position.distance_to(spawn_pos) < 28.0:
+					return
 	var pos: Vector2 = spawn_pos
 	if _is_position_occupied(pos):
 		var found := false
@@ -3118,6 +3202,9 @@ func spawn_thrown_ground_item(type: ResourceData.ResourceType, spawn_pos: Vector
 	var ground_item: GroundItem = GroundItem.new()
 	ground_item.item_type = type
 	ground_item.set_meta("thrown_ammo", true)
+	if visual_scale.length_squared() > 0.0001:
+		ground_item.set_meta("thrown_visual_scale", visual_scale)
+		ground_item.set_meta("thrown_visual_rotation", visual_rotation)
 	var sprite := Sprite2D.new()
 	sprite.name = "Sprite"
 	ground_item.add_child(sprite)
@@ -3158,6 +3245,8 @@ func _is_npc_draggable(npc: Node) -> bool:
 		if b.building_type == ResourceData.ResourceType.FARM and t == "sheep":
 			return true
 		if b.building_type == ResourceData.ResourceType.DAIRY_FARM and t == "goat":
+			return true
+		if b.has_method("accepts_pen_animal") and b.accepts_pen_animal(t):
 			return true
 	return false
 
@@ -3646,9 +3735,16 @@ func has_tool_for_gather(resource_type: ResourceData.ResourceType) -> bool:
 func is_butcher_tool_equipped() -> bool:
 	if not player_inventory_ui:
 		return false
-	var slot: Dictionary = player_inventory_ui.get_hotbar_slot(player_inventory_ui.LEFT_HAND_SLOT_INDEX)
-	var t: ResourceData.ResourceType = slot.get("type", ResourceData.ResourceType.NONE) as ResourceData.ResourceType
-	return t == ResourceData.ResourceType.BLADE or t == ResourceData.ResourceType.OLDOWAN
+	var hands: Array[int] = [
+		player_inventory_ui.RIGHT_HAND_SLOT_INDEX,
+		player_inventory_ui.LEFT_HAND_SLOT_INDEX,
+	]
+	for hand in hands:
+		var slot: Dictionary = player_inventory_ui.get_hotbar_slot(hand)
+		var t: ResourceData.ResourceType = slot.get("type", ResourceData.ResourceType.NONE) as ResourceData.ResourceType
+		if t == ResourceData.ResourceType.BLADE or t == ResourceData.ResourceType.OLDOWAN:
+			return true
+	return false
 
 func _on_item_dropped(_item_data: Dictionary, from_slot: InventorySlot, to_slot: InventorySlot) -> void:
 	# Check if equipment changed (hands slots 1–2)
@@ -3700,6 +3796,12 @@ func _on_dropdown_option_selected(id: String) -> void:
 		return
 	if id == "assign_searching" and target != null and is_instance_valid(target):
 		_set_searching(target)
+		return
+	if id == "slaughter" and target != null and is_instance_valid(target):
+		if InventoryActionBridge and InventoryActionBridge.has_method("propose_livestock_slaughter"):
+			var slaughtered: bool = InventoryActionBridge.propose_livestock_slaughter(target)
+			if not slaughtered and not (multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
+				print("Slaughter only works on your sheep or goat inside your land claim.")
 		return
 	if id == "hunt" and target != null and is_instance_valid(target):
 		_player_attack_target(target)
@@ -4297,6 +4399,7 @@ func _reproduction_harness_run() -> void:
 		land_claim.inventory = _new_land_claim_inventory()
 	if BalanceConfig:
 		BalanceConfig.seed_ai_claim_starting_food(land_claim.inventory)
+		_audit_ai_claim_bootstrap_food(land_claim)
 	land_claim.inventory.add_item(ResourceData.ResourceType.GRAIN, 20)
 	land_claim.set_meta("calories_days_buffer", 5.0)
 	world_objects.add_child(land_claim)
@@ -5008,6 +5111,7 @@ func _get_world_mouse_position() -> Vector2:
 	return world_pos
 
 const CONTEXT_MENU_CLICK_RADIUS := 32.0
+const BUILDING_CLICK_RADIUS := 64.0
 const HOVER_OUTLINE_RADIUS := 40.0  # Slightly larger for easier targeting
 const HOVER_OUTLINE_COLOR := Color(1.0, 0.95, 0.88)  # White/tan outline
 const HOVER_OUTLINE_SHADER := preload("res://assets/shaders/sprite_outline.gdshader")
@@ -5249,59 +5353,57 @@ func _update_hover_outline() -> void:
 			_apply_entity_outline(_hovered_entity)
 
 func _resolve_click_target() -> Dictionary:
-	"""Resolve single target under world mouse. Priority: NPC > building > land_claim. Step 2."""
+	"""One target for both mouse buttons. Flag and campfire keep their own circles. Then the closest person or hut."""
 	var result := { "target": null, "target_type": "none" }
 	if not camera or not is_instance_valid(camera):
 		return result
 	var world_pos := _get_world_mouse_position()
-
-	# Totem first so a woman standing on the marker does not steal the stock menu.
-	var land_claims_first := get_tree().get_nodes_in_group("land_claims")
-	for claim in land_claims_first:
-		if not is_instance_valid(claim) or not (claim is LandClaim):
+	var flag: LandClaim = null
+	var flag_distance := INF
+	var fire: CampfireScript = null
+	var fire_distance := INF
+	for claim in get_tree().get_nodes_in_group("land_claims"):
+		if not is_instance_valid(claim):
 			continue
-		if claim.global_position.distance_to(world_pos) <= 40.0:
-			result["target"] = claim
-			result["target_type"] = "land_claim"
-			return result
-
-	var npc := _get_npc_under_cursor()
-	if npc:
-		result["target"] = npc
-		result["target_type"] = "npc"
+		if claim is LandClaim:
+			var marker := claim as Node2D
+			var distance: float = marker.global_position.distance_to(world_pos)
+			if distance <= CONTEXT_MENU_CLICK_RADIUS and distance < flag_distance:
+				flag_distance = distance
+				flag = claim as LandClaim
+		elif claim is CampfireScript:
+			var marker := claim as Node2D
+			var distance: float = marker.global_position.distance_to(world_pos)
+			if distance <= CONTEXT_MENU_CLICK_RADIUS and distance < fire_distance:
+				fire_distance = distance
+				fire = claim as CampfireScript
+	if flag != null:
+		result["target"] = flag
+		result["target_type"] = "land_claim"
 		return result
-
-	var buildings := get_tree().get_nodes_in_group("buildings")
-	for b in buildings:
-		if not is_instance_valid(b):
+	if fire != null:
+		result["target"] = fire
+		result["target_type"] = "campfire"
+		return result
+	var best: Node = null
+	var best_distance := INF
+	var best_type := "none"
+	var npc := _get_npc_under_cursor()
+	if npc is Node2D:
+		var distance := _npc_body_center(npc as Node2D).distance_to(world_pos)
+		best = npc
+		best_distance = distance
+		best_type = "npc"
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if not is_instance_valid(b) or not (b is BuildingBase) or not (b is Node2D):
 			continue
-		if b is LandClaim:
-			continue
-		if b is BuildingBase:
-			if b.global_position.distance_to(world_pos) < CONTEXT_MENU_CLICK_RADIUS:
-				result["target"] = b
-				result["target_type"] = "building"
-				return result
-
-	# Campfires are in group "land_claims" but are not LandClaim — tight hit first (same ~32px as InteractionArea)
-	var land_claims := get_tree().get_nodes_in_group("land_claims")
-	for claim in land_claims:
-		if not is_instance_valid(claim) or not (claim is CampfireScript):
-			continue
-		if claim.global_position.distance_to(world_pos) <= CONTEXT_MENU_CLICK_RADIUS:
-			result["target"] = claim
-			result["target_type"] = "campfire"
-			return result
-	for claim in land_claims:
-		if not is_instance_valid(claim) or not (claim is LandClaim):
-			continue
-		var lc: LandClaim = claim as LandClaim
-		var radius: float = lc.radius if lc else 400.0
-		if lc.global_position.distance_to(world_pos) <= radius:
-			result["target"] = claim
-			result["target_type"] = "land_claim"
-			return result
-
+		var distance := (b as Node2D).global_position.distance_to(world_pos)
+		if distance <= BUILDING_CLICK_RADIUS and distance < best_distance:
+			best = b
+			best_distance = distance
+			best_type = "building"
+	result["target"] = best
+	result["target_type"] = best_type
 	return result
 
 func _get_dropdown_options_for_target(target: Variant, target_type: String) -> Array:
@@ -5319,6 +5421,14 @@ func _get_dropdown_options_for_target(target: Variant, target_type: String) -> A
 		else:
 			var cn = npc.get("clan_name")
 			npc_clan = str(cn) if cn != null else ""
+		if t == "sheep" or t == "goat":
+			var livestock_ids: Array = LivestockSlaughter.menu_option_ids(npc, player)
+			for lid in livestock_ids:
+				if str(lid) == "slaughter":
+					opts.append({ "id": "slaughter", "label": "SLAUGHTER" })
+				elif str(lid) == "info":
+					opts.append({ "id": "info", "label": "INFO" })
+			return opts
 		if player_clan == "" or npc_clan != player_clan:
 			opts.append({ "id": "info", "label": "INFO" })
 			if _player_has_weapon_equipped() and NPCConfig and NPCConfig.is_ai_hunt_prey_type(t):
@@ -5327,8 +5437,6 @@ func _get_dropdown_options_for_target(target: Variant, target_type: String) -> A
 		# Same clan: women get Info only (no Follow); others get Follow + type-specific
 		if t != "woman":
 			opts.append({ "id": "follow", "label": "FOLLOW" })
-		if t == "sheep" or t == "goat":
-			opts.append({ "id": "hunt", "label": "HUNT" })
 		if t == "clansman" or t == "caveman":
 			if territory:
 				opts.append({ "id": "assign_defend", "label": "DEFEND" })
@@ -5504,7 +5612,7 @@ func _on_clan_name_confirmed(clan_name: String, world_pos: Vector2, from_slot: I
 	# Create building inventory (will be set in land_claim._ready())
 	var building_inventory := _new_land_claim_inventory()
 	land_claim.inventory = building_inventory
-	_stock_player_claim_starter_food(building_inventory)
+	_maybe_stock_player_claim_starter_food(building_inventory, land_claim)
 	
 	var nearest_dist: float = INF
 	for c in get_tree().get_nodes_in_group("land_claims"):
@@ -5746,7 +5854,7 @@ func _apply_campfire_replaced_by_land_claim(campfire_ref: CampfireScript, new_la
 			BalanceConfig.land_claim_inventory_max_stack
 		)
 	new_land_claim.inventory = claim_inv
-	_stock_player_claim_starter_food(claim_inv)
+	_maybe_stock_player_claim_starter_food(claim_inv, new_land_claim)
 	for npc in get_tree().get_nodes_in_group("npcs"):
 		if not is_instance_valid(npc):
 			continue
@@ -6714,6 +6822,9 @@ func _try_run_dev_test_harness() -> bool:
 	if _cmdline_has("--milestone-chain-test"):
 		print("MILESTONE_CHAIN_TEST: skipping default spawn (isolated milestone harness at 51000,50000)")
 		return true
+	if DebugConfig and str(DebugConfig.get("hunt_watch_style")) != "":
+		await _setup_hunt_watch()
+		return true
 	if DebugConfig and DebugConfig.enable_ai_combat_observe:
 		await _setup_ai_combat_observe()
 		return true
@@ -6725,6 +6836,9 @@ func _try_run_dev_test_harness() -> bool:
 		return true
 	if DebugConfig and DebugConfig.enable_hut_tier_test:
 		await _setup_hut_tier_test_environment()
+		return true
+	if DebugConfig and DebugConfig.enable_test_village:
+		await _setup_test_village_environment()
 		return true
 	if DebugConfig and DebugConfig.enable_session_quickstart:
 		await _setup_session_quickstart_environment()
@@ -7213,15 +7327,24 @@ const EVAL_CAMP_WILD_WOMEN_COUNT := 10
 const EVAL_CAMP_WILD_RING_PX: float = 2200.0
 
 
-func _stock_eval_camp_food(building_inventory: InventoryData) -> void:
+func _stock_eval_camp_food(building_inventory: InventoryData, claim: Node = null) -> void:
 	if building_inventory == null:
 		return
 	building_inventory.add_item(ResourceData.ResourceType.WOOD, 20)
-	building_inventory.add_item(ResourceData.ResourceType.GRAIN, 80)
-	building_inventory.add_item(ResourceData.ResourceType.BERRIES, 40)
-	building_inventory.add_item(ResourceData.ResourceType.MEAT, 15)
-	building_inventory.add_item(ResourceData.ResourceType.BREAD, 10)
 	building_inventory.add_item(ResourceData.ResourceType.STONE, 24)
+	var eval_food: Array = [
+		[ResourceData.ResourceType.GRAIN, 80],
+		[ResourceData.ResourceType.BERRIES, 40],
+		[ResourceData.ResourceType.MEAT, 15],
+		[ResourceData.ResourceType.BREAD, 10],
+	]
+	for row in eval_food:
+		var ft: ResourceData.ResourceType = row[0] as ResourceData.ResourceType
+		var n: int = int(row[1])
+		if claim != null:
+			ClaimFoodAudit.add_food(claim, building_inventory, ft, n, "eval_camp")
+		else:
+			building_inventory.add_item(ft, n)
 
 
 func _give_eval_camp_throw_stones() -> void:
@@ -7264,7 +7387,7 @@ func _spawn_eval_arena_fighters(land_claim: LandClaim, extra_count: int) -> void
 		var npc_name: String = "F%d_%s" % [i + 1, _seeded_caveman_name(name_seed)]
 		npc.set("npc_name", npc_name)
 		var fighter_type := "caveman"
-		if DebugConfig and DebugConfig.enable_ai_combat_observe:
+		if DebugConfig and (DebugConfig.enable_ai_combat_observe or str(DebugConfig.get("hunt_watch_style")) != ""):
 			fighter_type = "clansman"
 		npc.set("npc_type", fighter_type)
 		npc.set("age", 18 + (i * 6) % 30)
@@ -7367,6 +7490,127 @@ func _spawn_eval_camp_wilderness_women(center: Vector2) -> void:
 		print("✓ Eval wilderness woman: %s at %s" % [npc_name, pos])
 
 
+func _setup_hunt_watch() -> void:
+	var style := "stalk"
+	if DebugConfig:
+		style = str(DebugConfig.get("hunt_watch_style"))
+	var center := Vector2.ZERO
+	print("=== HUNT WATCH: %s. One clan, five men, meat under 2. ===" % style)
+	if player and is_instance_valid(player):
+		player.global_position = Vector2(-480, 420)
+		player.velocity = Vector2.ZERO
+		player.visible = true
+		if player.has_method("set_can_move"):
+			player.set_can_move(false)
+	if WorldGenConfig:
+		WorldGenConfig.sim_wake_player_radius_px = 6000.0
+	_observer_cam_active = true
+	_observer_cam_pos = center
+	if camera and is_instance_valid(camera):
+		camera.global_position = center
+	if world:
+		world.ensure_chunks_for_position(center)
+		world.ensure_chunks_for_position(center + Vector2(900, 0))
+	var seed_h: int = hash(Vector3i(0, 0, _playtest_world_seed_value() + 9001))
+	var clan_name: String = str(_NAMING_UTILS_SCRIPT.call("generate_landclaim_name_seeded", seed_h))
+	var father: Node = spawn_seeded_ai_clan_at(center, center + Vector2(90, 0), clan_name, world_objects, "hunt_watch", true)
+	if father == null or not is_instance_valid(father):
+		push_warning("HUNT_WATCH: no clan")
+		return
+	var claim: LandClaim = father.get_my_land_claim() as LandClaim if father.has_method("get_my_land_claim") else null
+	if claim == null:
+		push_warning("HUNT_WATCH: clan has no flag")
+		return
+	if claim.inventory == null:
+		claim.inventory = _new_land_claim_inventory()
+	claim.set_meta("hunt_watch_live_until", Time.get_ticks_msec() / 1000.0 + 120.0)
+	_stock_hunt_watch_food(claim.inventory, claim)
+	if father and is_instance_valid(father):
+		father.set("bravery", 0.50)
+	_spawn_eval_camp_women_with_huts(claim, father, 2, "W")
+	_spawn_eval_arena_fighters(claim, 4)
+	await get_tree().process_frame
+	var clan_label := str(claim.get("clan_name"))
+	for member in get_tree().get_nodes_in_group("npcs"):
+		if not is_instance_valid(member):
+			continue
+		var member_clan := str(member.get_meta("clan_name", "")) if member.has_meta("clan_name") else ""
+		if member_clan != clan_label:
+			continue
+		var member_type := str(member.get("npc_type"))
+		if member_type == "caveman" or member_type == "clansman":
+			await _equip_spear_to_npc(member)
+	var brain: RefCounted = claim.get_clan_brain() if claim.has_method("get_clan_brain") else null
+	if brain and brain.has_method("set_dormant"):
+		brain.set_dormant(false)
+	if brain and brain.has_method("_refresh_clan_members"):
+		brain._refresh_clan_members()
+	_place_hunt_watch_prey(claim, style)
+	claim.set_meta("hunt_watch_live_until", Time.get_ticks_msec() / 1000.0 + 15.0)
+	print("HUNT_WATCH_READY style=%s clan=%s flag=%s" % [style, clan_label, str(claim.global_position)])
+	print("HUNT_WATCH the clan lives for 15 seconds. Then the brain may call the hunt.")
+	print("HUNT_WATCH camera starts on the flag. WASD pans. Scroll zooms. The player is off to the side and is ignored.")
+
+
+func _stock_hunt_watch_food(building_inventory: InventoryData, claim: Node) -> void:
+	if building_inventory == null:
+		return
+	building_inventory.add_item(ResourceData.ResourceType.WOOD, 20)
+	building_inventory.add_item(ResourceData.ResourceType.STONE, 24)
+	ClaimFoodAudit.add_food(claim, building_inventory, ResourceData.ResourceType.GRAIN, 40, "hunt_watch")
+	ClaimFoodAudit.add_food(claim, building_inventory, ResourceData.ResourceType.BERRIES, 20, "hunt_watch")
+	ClaimFoodAudit.add_food(claim, building_inventory, ResourceData.ResourceType.MEAT, 1, "hunt_watch")
+
+
+func _place_hunt_watch_prey(claim: LandClaim, style: String) -> void:
+	var origin: Vector2 = claim.global_position
+	var spots: Array[Vector2] = [origin + Vector2(2000, 0)]
+	var kind := "deer"
+	if style == "drive":
+		spots = [origin + Vector2(2000, 0), origin + Vector2(2000, 180), origin + Vector2(2000, -180)]
+	elif style == "mammoth":
+		kind = "mammoth"
+	var index := 0
+	for pos in spots:
+		_spawn_hunt_watch_prey(claim, pos, kind, index, style == "run")
+		index += 1
+
+
+func _spawn_hunt_watch_prey(claim: LandClaim, pos: Vector2, kind: String, index: int, wound: bool) -> void:
+	var npc: Node = NPC_SCENE.instantiate()
+	if npc == null or world_objects == null:
+		return
+	npc.set("npc_name", "%s %d" % [kind, index + 1])
+	npc.set("npc_type", kind)
+	npc.set("traits", [])
+	npc.migration_entry_side = 0
+	npc.migration_exit_x = pos.x
+	var sprite: Sprite2D = npc.get_node_or_null("Sprite")
+	if sprite:
+		var texture: Texture2D = AssetRegistry.get_mammoth_sprite() if kind == "mammoth" else AssetRegistry.get_deer_sprite()
+		if texture:
+			sprite.texture = texture
+			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sprite.visible = true
+			if npc.has_method("apply_sprite_offset_for_texture"):
+				npc.apply_sprite_offset_for_texture()
+	world_objects.add_child(npc)
+	npc.global_position = pos
+	npc.set("spawn_position", pos)
+	npc.set_meta("party_hunt_debug_graze", true)
+	npc.set_meta("party_hunt_debug_graze_anchor", pos)
+	npc.set_meta("party_hunt_debug_graze_radius", 80.0)
+	if npc.has_method("_apply_wild_profile"):
+		npc._apply_wild_profile()
+	if wound:
+		var hc: Node = npc.get_node_or_null("HealthComponent")
+		if hc and hc.get("max_hp") != null:
+			hc.current_hp = maxi(1, int(hc.max_hp) / 2)
+	npc.visible = true
+	claim.register_huntable_in_aoh(npc as Node2D)
+	print("HUNT_WATCH prey=%s kind=%s pos=%s wounded=%s" % [str(npc.get("npc_name")), kind, str(pos), str(wound)])
+
+
 func _setup_ai_combat_observe() -> void:
 	const CLAN_COUNT := 2
 	var ring_px: float = 1100.0
@@ -7398,7 +7642,7 @@ func _setup_ai_combat_observe() -> void:
 			continue
 		clan_i += 1
 		claim.inventory = _new_land_claim_inventory()
-		_stock_eval_camp_food(claim.inventory)
+		_stock_eval_camp_food(claim.inventory, claim)
 		claim.set("ranged_ratio", 0.5)
 		var father: Node = claim.get("owner_npc") as Node
 		var camp_women: Array[Node] = _spawn_eval_camp_women_with_huts(claim as LandClaim, father, 2, "W%d" % clan_i)
@@ -8309,7 +8553,7 @@ func _setup_eval_ai_spectator_arena() -> void:
 		if not is_instance_valid(claim) or bool(claim.get("player_owned")):
 			continue
 		claim.inventory = _new_land_claim_inventory()
-		_stock_eval_camp_food(claim.inventory)
+		_stock_eval_camp_food(claim.inventory, claim)
 		claim.set("ranged_ratio", 0.5)
 		var father: Node = claim.get("owner_npc") as Node
 		ai_index += 1
@@ -8355,7 +8599,7 @@ func _setup_eval_camp_environment() -> void:
 	land_claim.player_owned = true
 	var building_inventory := _new_land_claim_inventory()
 	land_claim.inventory = building_inventory
-	_stock_eval_camp_food(building_inventory)
+	_stock_eval_camp_food(building_inventory, land_claim)
 	world_objects.add_child(land_claim)
 	_despawn_tallgrass_near(center_pos, land_claim.radius)
 	_despawn_decorative_trees_near(center_pos, land_claim.radius)
@@ -8378,7 +8622,7 @@ func _setup_eval_camp_environment() -> void:
 		if bool(claim.get("player_owned")):
 			continue
 		claim.inventory = _new_land_claim_inventory()
-		_stock_eval_camp_food(claim.inventory)
+		_stock_eval_camp_food(claim.inventory, claim)
 		var father: Node = claim.get("owner_npc") as Node
 		ai_index += 1
 		var extra: Array[Node] = _spawn_eval_camp_women_with_huts(claim as LandClaim, father, EVAL_CAMP_WOMEN_PER_MAN, "AI%d" % ai_index)
@@ -8603,7 +8847,7 @@ func _emit_session_ai_clan_snapshots(tag: String = "tick") -> void:
 			brain.call("_emit_record_log", tag, 0.0)
 
 
-func _stock_session_quickstart_claim_inventory(building_inventory: InventoryData) -> void:
+func _stock_session_quickstart_claim_inventory(building_inventory: InventoryData, claim: Node = null) -> void:
 	if building_inventory == null:
 		return
 	for i in range(building_inventory.slot_count):
@@ -8612,10 +8856,21 @@ func _stock_session_quickstart_claim_inventory(building_inventory: InventoryData
 	building_inventory.add_item(ResourceData.ResourceType.STONE, 400)
 	building_inventory.add_item(ResourceData.ResourceType.FIBER, 80)
 	building_inventory.add_item(ResourceData.ResourceType.HIDE, 80)
-	building_inventory.add_item(ResourceData.ResourceType.GRAIN, 400)
-	building_inventory.add_item(ResourceData.ResourceType.BERRIES, 200)
-	building_inventory.add_item(ResourceData.ResourceType.MEAT, 120)
-	building_inventory.add_item(ResourceData.ResourceType.BREAD, 80)
+	var quickstart_food: Array = [
+		[ResourceData.ResourceType.GRAIN, 400],
+		[ResourceData.ResourceType.BERRIES, 200],
+		[ResourceData.ResourceType.MEAT, 120],
+		[ResourceData.ResourceType.BREAD, 80],
+	]
+	for row in quickstart_food:
+		var ft: ResourceData.ResourceType = row[0] as ResourceData.ResourceType
+		var n: int = int(row[1])
+		if claim != null:
+			ClaimFoodAudit.add_food(claim, building_inventory, ft, n, "session_quickstart")
+		else:
+			building_inventory.add_item(ft, n)
+	if claim != null:
+		ClaimFoodAudit.snapshot_pantry(claim, building_inventory, "session_quickstart_stocked")
 
 
 func _spawn_session_quickstart_women(
@@ -8662,7 +8917,7 @@ func _apply_session_parity_to_ai_camp(land_claim: LandClaim, leader: Node, camp_
 		return
 	var clan_canon: String = str(land_claim.clan_name)
 	if land_claim.inventory:
-		_stock_session_quickstart_claim_inventory(land_claim.inventory)
+		_stock_session_quickstart_claim_inventory(land_claim.inventory, land_claim)
 	await get_tree().process_frame
 	var prefix: String = "AI%d" % camp_index
 	var women: Array[Node] = _spawn_session_quickstart_women(land_claim, clan_canon, prefix)
@@ -8709,6 +8964,81 @@ func _specialize_ai_start_huts(land_claim: LandClaim) -> PackedStringArray:
 
 
 # Player claim, five unspecialized living huts, and claim wood/stone for one Tier 1 upgrade each.
+func _setup_test_village_environment() -> void:
+	print("=== TEST VILLAGE: 1 living hut, 1 woman ===")
+	if not player or not world_objects:
+		print("ERROR: Test village: player or world_objects is null")
+		return
+	const VILLAGE_CLAN: String = "test"
+	var land_claim: LandClaim = LAND_CLAIM_SCENE.instantiate() as LandClaim
+	if not land_claim:
+		print("ERROR: Test village: failed to instantiate land claim")
+		return
+	land_claim.global_position = player.global_position
+	land_claim.set_clan_name(VILLAGE_CLAN)
+	var clan_canon: String = land_claim.clan_name
+	land_claim.player_owned = true
+	var building_inventory := _new_land_claim_inventory()
+	for i in range(building_inventory.slot_count):
+		building_inventory.slots[i] = null
+	building_inventory.add_item(ResourceData.ResourceType.WOOD, 8)
+	building_inventory.add_item(ResourceData.ResourceType.STONE, 4)
+	land_claim.inventory = building_inventory
+	world_objects.add_child(land_claim)
+	_despawn_tallgrass_near(land_claim.global_position, land_claim.radius)
+	_despawn_decorative_trees_near(land_claim.global_position, land_claim.radius)
+	register_land_claim(land_claim)
+	land_claim.visible = true
+	_set_player_name(clan_canon)
+	await get_tree().process_frame
+	var place_pos := land_claim.global_position + Vector2(160, 0)
+	var building: BuildingBase = BUILDING_SCENE.instantiate() as BuildingBase
+	if building == null:
+		print("ERROR: Test village: failed to instantiate hut")
+		return
+	building.building_type = ResourceData.ResourceType.LIVING_HUT
+	building.clan_name = clan_canon
+	building.player_owned = true
+	building.global_position = place_pos
+	world_objects.add_child(building)
+	building.visible = true
+	_handle_building_placed(building, land_claim)
+	var woman: Node = NPC_SCENE.instantiate()
+	if woman:
+		woman.set("npc_name", "Hearth")
+		woman.set("npc_type", "woman")
+		woman.set("age", 25)
+		woman.set("clothing_style", 0)
+		woman.set_meta("clothing_style", 0)
+		woman.set("clan_name", clan_canon)
+		world_objects.add_child(woman)
+		woman.global_position = place_pos + Vector2(24, 0)
+		if woman.has_method("set_clan_name"):
+			woman.set_clan_name(clan_canon, "test_village")
+		if OccupationSystem:
+			OccupationSystem.force_assign(woman, building, 0, "woman")
+		var woman_sprite := woman.get_node_or_null("Sprite")
+		if woman_sprite:
+			woman_sprite.visible = true
+	var herd: Array = [
+		{"kind": "sheep", "pos": land_claim.global_position + Vector2(520, -40)},
+		{"kind": "sheep", "pos": land_claim.global_position + Vector2(640, 80)},
+		{"kind": "goat", "pos": land_claim.global_position + Vector2(700, -140)},
+		{"kind": "sheep", "pos": land_claim.global_position + Vector2(0, -2200)},
+		{"kind": "goat", "pos": land_claim.global_position + Vector2(1800, 400)},
+	]
+	for i in herd.size():
+		var row: Dictionary = herd[i]
+		var node := _spawn_arena_herdable(null, str(row["kind"]), row["pos"], "test_village:%d" % i, i)
+		if node and node.has_method("_apply_wild_profile"):
+			node._apply_wild_profile()
+	print("=== TEST VILLAGE: claim '%s', 1 hut, 1 woman. Wood %d stone %d. ===" % [
+		clan_canon,
+		building_inventory.get_count(ResourceData.ResourceType.WOOD),
+		building_inventory.get_count(ResourceData.ResourceType.STONE),
+	])
+
+
 func _setup_hut_tier_test_environment() -> void:
 	print("=== HUT TIER TEST: 5 living huts. Specialize spends the land-claim stock, not the player bag. ===")
 	if not player or not world_objects:
@@ -8832,7 +9162,7 @@ func _setup_session_quickstart_environment() -> void:
 	land_claim.player_owned = true
 	var building_inventory := _new_land_claim_inventory()
 	land_claim.inventory = building_inventory
-	_stock_session_quickstart_claim_inventory(building_inventory)
+	_stock_session_quickstart_claim_inventory(building_inventory, land_claim)
 	world_objects.add_child(land_claim)
 	_despawn_tallgrass_near(land_claim_pos, land_claim.radius)
 	_despawn_decorative_trees_near(land_claim_pos, land_claim.radius)
@@ -9003,6 +9333,77 @@ func _lay_pace_arena_grounds(player_claim: LandClaim, near_claim: LandClaim, far
 	print("=== PACE ARENA: walk east. Wake line %.0fpx. Near camp is just outside it. Far camp stays asleep while you visit the near one. ===" % wake_r)
 
 
+func _setup_open_field() -> void:
+	if not player or not is_instance_valid(player) or not world_objects:
+		push_error("OPEN FIELD: player or world is missing")
+		return
+	var origin: Vector2 = player.global_position
+	var planted: Array[String] = []
+	var herd: Array = [
+		{"kind": "woman", "pos": origin + Vector2(0, -420)},
+		{"kind": "woman", "pos": origin + Vector2(80, -580)},
+		{"kind": "sheep", "pos": origin + Vector2(480, -40)},
+		{"kind": "sheep", "pos": origin + Vector2(560, 80)},
+		{"kind": "goat", "pos": origin + Vector2(640, -120)},
+	]
+	for i in herd.size():
+		var row: Dictionary = herd[i]
+		var kind: String = str(row["kind"])
+		var pos: Vector2 = row["pos"]
+		var node := _spawn_arena_herdable(null, kind, pos, "open_field:%s:%d" % [kind, i], i)
+		if node and node.has_method("_apply_wild_profile"):
+			node._apply_wild_profile()
+		if node:
+			planted.append("%s at (%.0f, %.0f)" % [str(node.get("npc_name")), pos.x, pos.y])
+	var deer_spots: Array[Vector2] = [
+		origin + Vector2(-520, -40),
+		origin + Vector2(-580, 30),
+		origin + Vector2(-500, 70),
+		origin + Vector2(-640, -20),
+	]
+	for d in deer_spots.size():
+		var dpos: Vector2 = deer_spots[d]
+		var deer := _spawn_open_field_deer(dpos, d)
+		if deer:
+			planted.append("Deer %d at (%.0f, %.0f)" % [d + 1, dpos.x, dpos.y])
+	print("=== OPEN FIELD ===")
+	print("You start with a campfire to place. No other clans.")
+	print("North: two women. East: two sheep and a goat. West: four deer.")
+	for line in planted:
+		print("  %s" % line)
+
+
+func _spawn_open_field_deer(pos: Vector2, index: int) -> Node:
+	var npc: Node = NPC_SCENE.instantiate()
+	if npc == null or world_objects == null:
+		return null
+	npc.set("npc_name", "Deer %d" % [index + 1])
+	npc.set("npc_type", "deer")
+	npc.set("traits", [])
+	npc.migration_entry_side = 0
+	npc.migration_exit_x = pos.x
+	var sprite: Sprite2D = npc.get_node_or_null("Sprite")
+	if sprite:
+		var texture: Texture2D = AssetRegistry.get_deer_sprite()
+		if texture:
+			sprite.texture = texture
+			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sprite.modulate = _get_random_sheep_goat_tint()
+			sprite.visible = true
+			if npc.has_method("apply_sprite_offset_for_texture"):
+				npc.apply_sprite_offset_for_texture()
+	world_objects.add_child(npc)
+	npc.global_position = pos
+	npc.set("spawn_position", pos)
+	npc.set_meta("party_hunt_debug_graze", true)
+	npc.set_meta("party_hunt_debug_graze_anchor", pos)
+	npc.set_meta("party_hunt_debug_graze_radius", 120.0)
+	if npc.has_method("_apply_wild_profile"):
+		npc._apply_wild_profile()
+	npc.visible = true
+	return npc
+
+
 func _spawn_arena_herdable(claim: LandClaim, kind: String, pos: Vector2, seed_key: String, index: int) -> Node:
 	if not world_objects:
 		return null
@@ -9068,7 +9469,7 @@ func _apply_player_quickstart_to_ai_camp(land_claim: LandClaim, leader: Node, na
 	var clan_canon: String = str(land_claim.clan_name)
 	if land_claim.inventory == null:
 		land_claim.inventory = _new_land_claim_inventory()
-	_stock_session_quickstart_claim_inventory(land_claim.inventory)
+	_stock_session_quickstart_claim_inventory(land_claim.inventory, land_claim)
 	await get_tree().process_frame
 	var women: Array[Node] = _spawn_session_quickstart_women(land_claim, clan_canon, name_prefix, 1)
 	await get_tree().process_frame
@@ -9857,6 +10258,8 @@ const PARTY_HUNT_DEBUG_DEER_PER_CLAIM := 2
 func _seed_party_hunt_debug_deer_near_claims(spawn_parent: Node2D) -> void:
 	if not DebugConfig or not (DebugConfig.enable_party_hunt_debug or DebugConfig.enable_ai_combat_observe):
 		return
+	if str(DebugConfig.get("hunt_watch_style")) != "":
+		return
 	if spawn_parent == null or not is_instance_valid(spawn_parent):
 		spawn_parent = world_objects
 	if spawn_parent == null:
@@ -10059,6 +10462,9 @@ func _spawn_wildlife_for_loaded_chunk(chunk: Vector2i) -> void:
 		var pack_i := int(row.get("pack_i", 0))
 		var index := int(row.get("index", 0))
 		if kind == "deer":
+			if DebugConfig and str(DebugConfig.get("hunt_watch_style")) != "":
+				npc.free()
+				continue
 			npc.set("npc_name", "Deer %d" % (Time.get_ticks_msec() ^ (pack_i << 12) ^ (index + 991)))
 			npc.set("npc_type", "deer")
 			npc.set("traits", [])

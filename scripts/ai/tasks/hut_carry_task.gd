@@ -225,6 +225,11 @@ func _wait() -> TaskStatus:
 		if _inv(building).get_count(ResourceData.ResourceType.GRAIN) > 0:
 			_phase = "take"
 		return TaskStatus.RUNNING
+	if kind == "pen":
+		var hut_inv := _inv(building)
+		if hut_inv != null and (hut_inv.get_count(ResourceData.ResourceType.WOOL) > 0 or hut_inv.get_count(ResourceData.ResourceType.MILK) > 0):
+			_phase = "take"
+		return TaskStatus.RUNNING
 	if HutCarryScript._blocking_output(_inv(building), kind) != ResourceData.ResourceType.NONE or not HutSpecialtyScript.craft_can_commit(_inv(building), kind):
 		_phase = "take"
 		return TaskStatus.RUNNING

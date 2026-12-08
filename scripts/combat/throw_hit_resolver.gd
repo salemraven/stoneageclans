@@ -44,6 +44,30 @@ static func leaves_ground_pickup(item_type: ResourceData.ResourceType) -> bool:
 	return item_type != ResourceData.ResourceType.SPEAR
 
 
+## A roll under the chance breaks. The caller reads the chance at landing.
+static func spear_breaks(roll: float, chance: float) -> bool:
+	return roll < chance
+
+
+static func roll_spear_breaks(thrower: Node, land: Vector2) -> bool:
+	var chance: float = 0.35
+	if NPCConfig:
+		chance = clampf(float(NPCConfig.spear_break_chance), 0.0, 1.0)
+	if chance <= 0.0:
+		return false
+	if chance >= 1.0:
+		return true
+	var world_seed: int = 1
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var sim: Node = (loop as SceneTree).root.get_node_or_null("/root/SimRng")
+		if sim and sim.has_method("get_world_seed"):
+			world_seed = int(sim.get_world_seed())
+	var salt: int = hash(Vector3i(thrower.get_instance_id() if thrower else 0, int(land.x), int(land.y))) ^ 0x5A17
+	var rng := SimRngScript.make_scoped_rng(world_seed, salt)
+	return spear_breaks(rng.randf(), chance)
+
+
 static func throw_range_px() -> float:
 	var bc := _balance()
 	if bc and bc.get("throw_range_px") != null:

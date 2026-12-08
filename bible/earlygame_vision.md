@@ -18,7 +18,7 @@
 | **ABANDON CAMP** | Relocate without disbanding clan ([camp_relocation.md](camp_relocation.md)) | Full **AI raid economy** (ClanBrain offensive raids from player nomad camp) |
 | ClanBrain | Nomadic mode: search + gather pressure | Same raid scoring as settled flag (until player upgrades) |
 
-**Tier 2 = Flag** (settled `LandClaim`). **Placing the flag is the tutorial beat** — the spend and placement teach “we stay put now.” What the **campfire refuses to build** (Field, full production set, AI raid loop) is the shape of the opening.
+**Tier 2 = Flag** (settled `LandClaim`). **Placing the flag is the tutorial beat** — the spend and placement teach “we stay put now.” What the **campfire refuses to build** (Field, full production set, AI raid loop) is the shape of the opening. **Unlocks the clan plan desk** — formal hunt/raid planning at the flag ([clan_plan_desk.md](clan_plan_desk.md), [menu_map.md](menu_map.md)).
 
 **Art:** Dedicated **campfire** sprite/read (distinct from flag pole) — see [nomad.md](nomad.md) § Art needs.
 

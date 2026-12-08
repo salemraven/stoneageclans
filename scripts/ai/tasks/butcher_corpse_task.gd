@@ -48,6 +48,10 @@ func _corpse_empty() -> bool:
 	return _corpse_yield_total() <= 0
 
 
+func _party_stays(npc: NPCBase) -> bool:
+	return npc != null and bool(npc.get_meta("hunt_joined", false))
+
+
 func _emit_butcher_complete_if_looted(npc: NPCBase, reason: String) -> void:
 	var units: int = int(npc.get_meta("hunt_butcher_units", 0))
 	if units <= 0:
@@ -99,7 +103,8 @@ func _tick_impl(actor: Node, delta: float) -> TaskStatus:
 	if not npc.inventory or not npc.inventory.has_space():
 		_emit_butcher_complete_if_looted(npc, "inventory_full")
 		return TaskStatus.SUCCESS
-	if _used_slots(npc) >= _deposit_threshold(npc):
+	# The hunting party stays until the inventory has no room. Other men still leave at the deposit line.
+	if not _party_stays(npc) and _used_slots(npc) >= _deposit_threshold(npc):
 		_emit_butcher_complete_if_looted(npc, "deposit_threshold")
 		return TaskStatus.SUCCESS
 
@@ -169,7 +174,10 @@ func _tick_impl(actor: Node, delta: float) -> TaskStatus:
 		var ctype: String = str(corpse.get("npc_type")) if is_instance_valid(corpse) and corpse.get("npc_type") != null else "unknown"
 		pi.hunt_butcher_extract(npc.npc_name, ctype, ResourceData.get_resource_name(took), int(took), 1)
 
-	if _corpse_empty() or not npc.inventory.has_space() or _used_slots(npc) >= _deposit_threshold(npc):
+	var trip_done: bool = _corpse_empty() or not npc.inventory.has_space()
+	if not _party_stays(npc) and _used_slots(npc) >= _deposit_threshold(npc):
+		trip_done = true
+	if trip_done:
 		_emit_butcher_complete_if_looted(npc, "trip_complete")
 		return TaskStatus.SUCCESS
 	return TaskStatus.RUNNING

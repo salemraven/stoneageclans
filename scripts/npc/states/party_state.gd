@@ -1,6 +1,8 @@
 extends "res://scripts/npc/states/base_state.gd"
 
 const PlayerPartyHunt = preload("res://scripts/systems/player_party_hunt.gd")
+const WeaponUse = preload("res://scripts/combat/weapon_use.gd")
+const MoraleBar = preload("res://scripts/combat/morale_bar.gd")
 
 ## Party state — cavemen/clansmen in ordered follow (Follow/Guard/Attack) behind player or NPC leader.
 ## Wild herdables use herd_state.gd instead.
@@ -21,6 +23,39 @@ var target_update_interval: float = 0.3
 var current_target: Vector2 = Vector2.ZERO
 var _party_instrument_timer: float = 0.0
 const PARTY_INSTRUMENT_INTERVAL: float = 2.0
+
+func _rejoin_hunt_close() -> bool:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return false
+	if not npc.has_meta("volley_prey"):
+		return false
+	var prey: Node = npc.get_meta("volley_prey") as Node
+	if prey == null or not is_instance_valid(prey) or not (prey is Node2D):
+		return false
+	if prey.has_method("is_dead") and bool(prey.call("is_dead")):
+		return false
+	if not WeaponUse.will_step_in(npc, prey):
+		return false
+	if MoraleBar.should_flight(npc, prey):
+		return false
+	if npc.has_method("assign_combat_target_node"):
+		npc.assign_combat_target_node(prey as Node2D)
+	else:
+		npc.set("combat_target", prey)
+	npc.set("agro_meter", 100.0)
+	if not bool(npc.get_meta("hunt_rejoin_logged", false)):
+		npc.set_meta("hunt_rejoin_logged", true)
+		print("HUNT_DATA %s" % JSON.stringify({
+			"evt": "hunt_rejoin",
+			"npc": str(npc.get("npc_name")),
+			"prey": str(prey.get("npc_name")),
+			"bravery": snapped(WeaponUse.bravery_of(npc), 0.01),
+		}))
+	if fsm and fsm.has_method("change_state"):
+		fsm.evaluation_timer = 0.0
+		fsm.change_state("combat", true)
+	return true
+
 
 func enter() -> void:
 	if not npc or not npc.herder or not is_instance_valid(npc.herder):
@@ -43,10 +78,23 @@ func enter() -> void:
 		"leader": herder_name
 	}, UnifiedLogger.Level.INFO)
 
+func _hunt_walks_behind_leader() -> bool:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return false
+	return not bool(npc.get_meta("hunt_volley_open", false))
+
+
 func update(delta: float) -> void:
 	if not npc:
 		return
 	if npc.is_dead():
+		return
+	# The brain writes the step behind the leader. Follow formation must not put the old walk back.
+	if _hunt_walks_behind_leader():
+		return
+	if _hold_drive_wait():
+		return
+	if _rejoin_hunt_close():
 		return
 	if PlayerPartyHunt.loot_is_active(npc):
 		PlayerPartyHunt.service_loot(npc)
@@ -290,7 +338,7 @@ func update(delta: float) -> void:
 			var direction_to_herder: Vector2 = (herder_pos - npc.global_position).normalized()
 			target = herder_pos - direction_to_herder * target_distance
 
-		current_target = target
+		current_target = _hold_short_of_deer(target)
 
 		if npc.steering_agent:
 			npc.steering_agent.set_target_position(current_target)
@@ -424,6 +472,60 @@ func get_data() -> Dictionary:
 		data["herder_name"] = npc.herder.name if is_instance_valid(npc.herder) else "unknown"
 	return data
 
+## The opening walk stops at the spear line. A slot in front of the leader must not carry a man through the deer.
+func _hold_short_of_deer(target: Vector2) -> Vector2:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return target
+	if bool(npc.get_meta("hunt_volley_open", false)):
+		return target
+	if not npc.has_method("get_my_land_claim"):
+		return target
+	var claim: Node = npc.get_my_land_claim()
+	if claim == null or not claim.has_method("get_clan_brain"):
+		return target
+	var brain: Variant = claim.get_clan_brain()
+	if brain == null or not brain.has_method("get_hunt_intent"):
+		return target
+	var hint: Dictionary = brain.get_hunt_intent()
+	if bool(hint.get("volley_open", false)) or bool(hint.get("hit", false)):
+		return target
+	if str(hint.get("style", "")) == "run":
+		return target
+	var prey: Variant = hint.get("target")
+	if prey == null or not is_instance_valid(prey) or not (prey is Node2D):
+		return target
+	if str(prey.get("npc_type")) != "deer":
+		return target
+	var prey_fsm: Node = prey.get_node_or_null("FSM")
+	if prey_fsm != null and str(prey_fsm.get("current_state_name")) == "flee_prey":
+		return target
+	var band: float = 640.0 * 0.92
+	var prey_pos: Vector2 = (prey as Node2D).global_position
+	var leader: Node2D = npc.herder as Node2D if npc.herder is Node2D else null
+	var away: Vector2 = npc.global_position - prey_pos
+	if leader != null:
+		away = leader.global_position - prey_pos
+	if away.length_squared() < 4.0:
+		away = Vector2.RIGHT
+	else:
+		away = away.normalized()
+	var side: Vector2 = Vector2(-away.y, away.x)
+	if leader != null and target.distance_to(prey_pos) < leader.global_position.distance_to(prey_pos) - 6.0:
+		target = leader.global_position + away * 36.0
+	var phase: float = Time.get_ticks_msec() / 1000.0 * 0.35 + float(npc.get_instance_id() % 19) * 0.7
+	target += side * sin(phase) * 30.0
+	if leader != null and target.distance_to(prey_pos) < leader.global_position.distance_to(prey_pos) - 6.0:
+		target = leader.global_position + away * 36.0
+	if target.distance_to(prey_pos) < band:
+		var out: Vector2 = target - prey_pos
+		if out.length_squared() < 4.0:
+			out = away
+		else:
+			out = out.normalized()
+		target = prey_pos + out * band
+	return target
+
+
 func _apply_formation_speed(npc_node: Node, mode_str: String, backing: bool, dist_to_slot: float = 0.0, leader_moving: bool = false) -> void:
 	var sa = npc_node.get("steering_agent") if npc_node else null
 	if not sa:
@@ -451,6 +553,8 @@ func _apply_formation_speed(npc_node: Node, mode_str: String, backing: bool, dis
 		mult = 0.5
 	else:
 		mult = 1.0
+	if bool(npc_node.get_meta("hunt_joined", false)) and bool(npc_node.get_meta("is_crouching", false)):
+		mult = minf(mult, 1.0)
 	if sa.has_method("set_speed_multiplier"):
 		sa.call("set_speed_multiplier", mult)
 	elif "speed_multiplier" in sa:
@@ -459,6 +563,22 @@ func _apply_formation_speed(npc_node: Node, mode_str: String, backing: bool, dis
 func _is_agro_combat_test() -> bool:
 	var dc = get_node_or_null("/root/DebugConfig")
 	return dc != null and dc.get("enable_agro_combat_test") == true
+
+func _hold_drive_wait() -> bool:
+	if npc == null or not npc.has_meta("hunt_drive_quiet") or not bool(npc.get_meta("hunt_drive_quiet")):
+		return false
+	var wait_at: Vector2 = npc.get_meta("hunt_drive_wait", Vector2.ZERO)
+	if npc.steering_agent == null:
+		return true
+	if npc.global_position.distance_to(wait_at) < 28.0:
+		if npc.steering_agent.has_method("hold_still"):
+			npc.steering_agent.hold_still()
+		else:
+			npc.steering_agent.set_target_position(npc.global_position)
+	else:
+		npc.steering_agent.set_target_position(wait_at)
+	return true
+
 
 func exit() -> void:
 	_cancel_tasks_if_active()

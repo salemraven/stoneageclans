@@ -32,7 +32,7 @@ Definitions of project-specific terms used throughout design and code.
 | **ClanBrain** | AI strategy RefCounted on **territory** (land claim or campfire). Defender/searcher quotas, **raid_intent**, **hunt_intent** (AI clans), pressures, strategic state. **Planned:** averaged **stats**, quorum **traits**, **skills**, clan **morale bar**, buffs/debuffs from the clansmen roster — `ai_clan_brain.md` § Clan identity. |
 | **Morale bar (ClanBrain)** | *Planned.* Clan mood on the brain. Distinct from per-fighter morale in `morale_bar_flight.md`. |
 | **Area of Hunt (AoH)** | Ring on land claim **wider than** the claim footprint. Counts **PREY** wildlife (deer, mammoth) for **`hunt_intent`**. Herdables in the zone still use **search**, not hunt. |
-| **Hunt intent** | **AI clans:** ClanBrain exposes intent when AoH has prey and economics allow; fighters self-assign **`hunt_state`**. **Player clans:** brain does not run hunt parties — player uses RTS **PEACE / AGRO / HUNT** (§XVIII). |
+| **Hunt intent** | **AI clans:** one hunting party, one animal, when the Area of Hunt has prey and food allows. [hunting.md](hunting.md). **Player clans:** the brain does not start it. The bar is still Peace / Agro / Hunt. |
 | **Defender quota** | ClanBrain-assigned number of NPCs to patrol claim border. |
 | **Searcher quota** | ClanBrain-assigned number of NPCs to search for herdables (Herd Wild NPC state). |
 | **defend/search/gather pressure** | ClanBrain floats (0–1, renormalized) that bias quota and job urgency alongside legacy economic weights. |
@@ -78,7 +78,7 @@ All major systems in one place. Each row links to the section where that system 
 | **Items & resources** | Wood, stone, wheat, fiber, leather; tools (axe, pick, club); equipment slots (hotbar 1–0). | §XIII Items & resources |
 | **Relics & shrine** | Rare items; place in Shrine → clan-wide buff; flag upgrades may require relics. | §XIV Relics & shrine |
 | **Herding** | Influence on **wild** herdables (white line); context menu + proximity. **Captive cord** (brown line, planned) is a different leash: hotbar 1–2, does not join the clan. | §XV, [HERDING_SYSTEM_GUIDE.md](HERDING_SYSTEM_GUIDE.md) |
-| **Hunting** | **AI:** AoH prey → **hunt_intent** → **hunt_state** (party phases). **Player:** RTS **PEACE / AGRO / HUNT** + stalk/arc/ambush; deer **flee_prey**. | §XV-A Hunting, §XVI, §XVIII, `bible/Phase4/raiding_hunting.md` |
+| **Hunting** | One hunting party, one animal. Current rules: [hunting.md](hunting.md). Player bar is still Peace / Agro / Hunt. | §XV-A, [hunting.md](hunting.md) |
 | **ClanBrain (AI)** | One brain per territory; defender/searcher/raid/**hunt** intent; pressures + food buffer; survival mode; strategic state; alert decay. | §XVI ClanBrain |
 | **FSM (NPC states)** | Priority-based state machine; eval every 0.1s; **`party`**, **`herd`**, **`hunt_state`**, **`flee_prey`**, Agro, Combat, Defend, Raid, Gather, Wander, etc. | §XVII FSM states |
 | **RTS controls** | **Today:** H ~1500 px; PEACE/AGRO/HUNT HUD. **Next:** a radial party menu — [party_ui.md](party_ui.md). The dock, pile, and short horn in that file are scrap. Formations / **B** home: [rts.md](rts.md). | §XVIII, **[party_ui.md](party_ui.md)**, [rts.md](rts.md) |
@@ -483,39 +483,15 @@ Genetics drive **species**, **traits**, and **numeric stats**. **Appearance** in
 
 ## XV-A. Hunting & prey
 
-**Two paths:** NPC clans are brain-driven; the **player** uses RTS hunt modes. Sheep, goats, and women are **never** AoH hunt targets — they use **herd / search** (§XV).
+The hunting party is [hunting.md](hunting.md). This section does not repeat it.
 
-### Area of Hunt (AoH)
+Sheep, goats, and women are never hunt prey. They are herded (§XV). The Area of Hunt is on the flag only. A campfire has no ring. A player clan does not start the party.
 
-- **Land claims only:** `AreaOfHunt` (`land_claim.gd`) — circle **wider than** claim radius; prey inside the **inner claim disk** are excluded (breaks defend/flee/hunt).
-- **Counts:** `get_huntables_in_aoh()` — wild **`NPCConfig.is_ai_hunt_prey_type`** (deer, mammoth).
-- **Campfires** have no AoH ring.
-
-### NPC clan hunts (ClanBrain → `hunt_state`)
-
-1. Brain evaluates food pressure (`food_days_buffer`, meat/hide counts), AoH prey, fighter count.
-2. **`_start_hunt()`** sets **`hunt_intent`** (states: `NONE` → `RECRUITING` → `ACTIVE` → `LOOTING` → `RETREATING`).
-3. Fighters pull intent and enter **`hunt_state`** phases: **FORMING → CHASING → KILLING → LOOTING → RETURNING** (mirror of raid party assembly).
-4. **Survival mode:** fewer than **2 fighters** → no hunt/raid; gather/herd focus.
-5. **Player-owned claims:** brain skips hunt orchestration (defense/threat parity may still run).
-
-Edge cases: **`docs/hunting_system_edge_cases.md`**. Phase design: **`bible/Phase4/raiding_hunting.md`**, **`bible/ai_clan_brain.md`**.
-
-### Player-led hunting (RTS)
-
-- HUD modes: **PEACE · AGRO · HUNT** (one active). Stance row changes per mode (e.g. HUNT: **AMBUSH · STALK · ARC**).
-- **H** in **HUNT** mode **aborts** the hunt (switches to PEACE, loud cue — spooks prey); **H** in PEACE/AGRO still **rallies** fighters.
-- Deer use **`flee_prey_state`** + perception centroid / sound — see §XVIII and **`bible/Phase4/raiding_hunting.md`**.
-- **Engagement token (Oct 2026):** while the player is in **HUNT**, an ordered clansman gets one `hunt_engagement` on `player_party_hunt.gd`. He takes the nearest huntable prey (deer, mammoth) within about **520 px** of himself or the player, and stays in **combat** until the prey is dead, HUNT ends (mode change or horn), or the prey is past about **750 px**. Hide and party do not steal him mid-fight, and leaving combat does not wipe a live token. A kill is queued on the player (`player_hunt_kills`) and the party keeps hunting. Playtest: `hunt_engage`, `hunt_release`, `hunt_state_held`, `hunt_kill_queued`.
-- **Butcher on hunt break:** leaving **HUNT** (mode or horn) cancels a live chase. If any queued carcass still has yield, every ordered hunter butchers those bodies in order (existing `ButcherCorpseJob`: slice, then walk to the land claim). They do not follow until the queue is empty, the packs are walking home, or a body stays unreachable for about **20 s**. Playtest: `hunt_loot_start`, `hunt_loot_done`, `hunt_loot_abort`.
+The player's bar is still Peace, Agro, and Hunt. **H** during Hunt aborts and spooks. **H** in Peace or Agro still rallies. While Hunt is on, an ordered clansman holds one deer or mammoth until it dies, Hunt ends, or it leaves the release distance. Leaving Hunt sends them to butcher a queued body before they follow. The circle for Follow, Raid, and Hunt is not built ([party_ui.md](party_ui.md)).
 
 ### Wife search clock
 
 A clansman in `herd_wildnpc` with **no one attached** comes home after the empty-hands timeout (about **14 s** after the minimum search time). Seeing a woman does **not** reset that clock. An attach (`herded_count > 0`) still leads her in. Playtest: `wife_seek_abort` (`empty_hands_timeout`).
-
-### Known tuning gaps (May 2026)
-
-Headless **ClanBrain reports** often show strong population growth but **low food_days_buffer**, **one hunt per clan per run**, and **parties not disbanding** (formed − disbanded > 0). Treat as active balance/FSM work, not doc-only.
 
 ---
 
@@ -527,7 +503,7 @@ One **ClanBrain** per **territory** node (`land_claim.gd` or `campfire.gd` — s
 - **Defender quota** — NPCs self-assign to Defend state.
 - **Searcher quota** — NPCs self-assign to HerdWildNpc (search / lead herdables).
 - **Raid intent** — NPCs self-assign to Raid state (AI clans; player clans gated).
-- **Hunt intent** — AI clans only: AoH prey + economics → **`hunt_state`** party (§XV-A).
+- **Hunt intent** — AI clans only. One hunting party, one animal. [hunting.md](hunting.md).
 - **Work requests** — Tier 1 campfire + Tier 2 land claim: abundance-driven bread/leather chains; women claim via **`production_work`** (§XVI-A).
 - **Economic weights** — `food_weight`, `resource_weight`, `build_weight`, `herd_weight` (claim meta for FSM/job selection).
 - **Pressures** — `defend_pressure`, `search_pressure`, `gather_pressure` (renormalized; search/gather dominate population-maxing sim).
@@ -992,7 +968,7 @@ Below: every doc in that folder, with a short summary and **implementation-orien
 | **knapping.md** | Flint knapping minigame: Polygon2D core, target outline, strike drag, progress bar, fracture on bad strike. | New scene KnappingMinigame: CorePolygon (Polygon2D), TargetOutline (Line2D), StrikePreview (Line2D), ProgressBar. On drag release: ray/arc vs core polygon; subtract chip polygon or adjust vertices; compare to target, update progress. Bad angle → add FractureLines or fail. On success: yield tool item (Oldowan, etc.). |
 | **building_improvements.md** | Two-phase commit: placement mode (ghost, no cost) → confirm (consume materials, spawn building). Single place for effects. | UI: on build icon click enter "placement_mode"; show ghost BuildingPreview; on valid click call main._place_building() which consumes inventory and instances. Never consume on click card only. Centralize "building placed" effects in main or land_claim. |
 | **optimizations.md** | Event-driven perception, sticky targets, scheduled combat, optional Zone B; disable AOP when sleeping/far. | Already partly done (CombatScheduler, PerceptionArea). Add: target reselect only on enemy_entered/exited, ally_hit, target_died. For Zone B: when distance_to_player > threshold, run simplified combat tick or skip AOP. monitoring = false when sleeping/morale broken. |
-| **Clan_Menu.md** | Clan menu at land claim: list members + info; emergency alert (horn) call all to defend; tabs: buildings (on/off), tasks; give orders (gather, defend, hostile, follow/raid). Inheritance: respawn as oldest son, oldest clansman, highest skill. | New UI scene ClanMenu; open from land claim (e.g. key or button). Data: land_claim.clan_brain.get_clan_members(), get_fighters(), ClaimBuildingIndex.get_buildings(claim). Tabs: Members (list + current task), Buildings (toggle production), Orders (icons → set meta or FSM override). Horn: call start_player_emergency_defend() + optional RPC. Inheritance: on player death, show choice; spawn as selected NPC (oldest son = filter babies by age, pick max; highest skill = sort by stat). |
+| **Clan_Menu.md** (superseded) | Split across **[clan_plan_desk.md](clan_plan_desk.md)** (hunt/raid at **Tier 2 flag only**), **[menu_map.md](menu_map.md)**, **[party_ui.md](party_ui.md)** (horn). Legacy: members/buildings/emergency tabs → later desk tabs; inheritance → death modal. | `clan_plan_desk_ui.gd` TBD; v1 Hunt + Raid tabs only; nomad campfire has no desk. |
 | **joinclan.md** | Player without claim can join existing clan; later usurp leader and take over. | If player has no land_claim and enters claim radius: show "Join [ClanName]" prompt. On accept: set player clan_name, set player_owned = false for that claim (or "member" flag). Usurp: quest/condition (e.g. kill leader, or vote/event); transfer claim ownership to player, set player_owned = true. |
 | **customflag.md** | Player-designed flag (32×64, 8 colors, no transparency). Render from pixel data to texture; use for claim and overlays. | Flag as PackedByteArray or Dictionary (32×64, 8 color indices). Editor: fork Piskel or simple grid; export to project format. In-game: Image.create_from_data(); ImageTexture; apply to Sprite2D on claim and optionally to character overlay. Save in save file or player profile. |
 | **tutorial.md** | Lessons: 1) land claim, mate, food. 2) buildings, kids. 3) hunt. 4) raid defence. 5) raid. | TutorialManager autoload or scene; state machine (lesson 1..5). Each state: objectives (e.g. "Place land claim"), check conditions (claim placed), show hint, advance on complete. Optional: block certain actions until lesson done; or soft prompts only. |

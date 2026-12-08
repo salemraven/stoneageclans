@@ -1,7 +1,7 @@
 extends Job
 class_name ButcherCorpseJob
 
-## One trip: move to hunt corpse → butcher until threshold/full → walk to claim (auto-deposit on arrival).
+## One trip: butcher walks him to the body, then he walks to the claim to deposit.
 
 const MoveToTaskScript := preload("res://scripts/ai/tasks/move_to_task.gd")
 const ButcherCorpseTaskScript := preload("res://scripts/ai/tasks/butcher_corpse_task.gd")
@@ -26,9 +26,7 @@ func _build_task_sequence() -> void:
 	var butcher_dur: float = 1.0
 	if NPCConfig:
 		butcher_dur = NPCConfig.gather_duration
-	var move_to_corpse: Task = MoveToTaskScript.new(corpse.global_position, butcher_dist) as Task
-	if move_to_corpse:
-		add_task(move_to_corpse)
+	# The cut task walks him in, and it stops that walk when the body is already empty.
 	var butcher_task: Task = ButcherCorpseTaskScript.new(corpse, butcher_dur, butcher_dist, deposit_at_pct) as Task
 	if butcher_task:
 		add_task(butcher_task)

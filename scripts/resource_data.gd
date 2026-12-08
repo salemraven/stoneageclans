@@ -275,8 +275,8 @@ static func get_resource_description(type: ResourceType) -> String:
 		ResourceType.FARM: return "Fiber to wool. Requires sheep and women."
 		ResourceType.OVEN: return "Produces bread from wood and grain. Requires 1 woman."
 		ResourceType.BREAD: return "Best food in the game. Made from wood and grain."
-		ResourceType.WOOL: return "From sheep at farm. Used for cloth."
-		ResourceType.MILK: return "From goats at dairy. Used for cheese and butter."
+		ResourceType.WOOL: return "From sheep at a farm or a pen. Used for cloth."
+		ResourceType.MILK: return "From goats at a dairy or a pen. Used for cheese and butter."
 		ResourceType.BLADE: return "Stone blade. Gather meat from corpses. Crafted by knapping stones."
 		ResourceType.MEAT: return "Consumable from animals. Gather with blade from corpses."
 		ResourceType.OLDOWAN: return "Crude hand axe. Gather wood, stone, meat, hide. Crafted from 2 stone."
@@ -291,7 +291,7 @@ static func get_resource_description(type: ResourceType) -> String:
 		ResourceType.MUSHROOM: return "Foraged mushroom. Food."
 		ResourceType.BUGS: return "Insects from tall grass. Food."
 		ResourceType.NUTS: return "Tree nuts. Food."
-		ResourceType.SPEAR: return "Melee spear (thrust). Longer reach than a club. Equip in slot 1. Spear throwing is not in the game yet."
+		ResourceType.SPEAR: return "Melee spear (thrust). Longer reach than a club. Equip in slot 1. Crafted from 1 wood while you hold an Oldowan. The Oldowan stays. Spear throwing is not in the game yet."
 		_: return ""
 
 # Get nutrient value for food items (higher = better)

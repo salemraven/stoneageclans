@@ -43,9 +43,10 @@ func update(delta: float) -> void:
 		_drop_follow()
 		return
 	if npc.herder.has_method("is_dead") and npc.herder.is_dead():
-		var npc_type_str: String = npc.get("npc_type") if npc else ""
-		if npc_type_str == "woman" or npc_type_str == "sheep" or npc_type_str == "goat":
-			if npc.clan_name != "":
+		if npc.has_method("should_clear_clan_on_herder_death") and npc.should_clear_clan_on_herder_death():
+			if npc.has_method("set_clan_name"):
+				npc.set_clan_name("", "herder_died")
+			else:
 				npc.clan_name = ""
 		_drop_follow()
 		return

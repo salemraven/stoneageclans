@@ -78,7 +78,7 @@ func update(_delta: float) -> void:
 			fsm.change_state("combat")
 		return
 	
-	if _is_following():
+	if _is_following() and not _hunt_body_is_the_job():
 		if fsm:
 			var nt_gf: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
 			if nt_gf == "caveman" or nt_gf == "clansman":
@@ -125,13 +125,21 @@ func can_enter() -> bool:
 	# CRITICAL: Cannot gather while in combat - combat takes priority
 	if _is_in_combat():
 		return false  # In combat - cannot gather
+	# The deer is still up. Berries do not pull a hunter off it. The body is a gather job once it is dead.
+	if bool(npc.get_meta("hunt_joined", false)):
+		var hunt_claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+		var hunt_brain: Variant = hunt_claim.get_clan_brain() if hunt_claim and hunt_claim.has_method("get_clan_brain") else null
+		if hunt_brain and hunt_brain.has_method("hunt_live_prey") and hunt_brain.hunt_live_prey() != null:
+			return false
 	
+	# The body is the job. Follow does not keep a hunting-party man off it.
+	var body_job: bool = _hunt_body_is_the_job()
 	# CRITICAL: Cannot gather while following - following takes priority
-	if _is_following():
+	if _is_following() and not body_job:
 		return false  # Following - cannot gather
 	# Led cavefolk (raid/hunt party, etc.) should not chop while herded — party/hunt states take over.
 	var nt_led: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
-	if (nt_led == "caveman" or nt_led == "clansman") and npc.get("is_herded") == true:
+	if not body_job and (nt_led == "caveman" or nt_led == "clansman") and npc.get("is_herded") == true:
 		return false
 	# Agro combat test leaders are driven by main — must not stop to gather
 	if npc.has_meta("agro_combat_test_leader"):
@@ -255,6 +263,28 @@ func get_priority() -> float:
 # Helper functions
 
 # Get used inventory slots (used in multiple places)
+func _hunt_is_looting() -> bool:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return false
+	var claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+	if claim == null:
+		return false
+	var brain: Variant = claim.get_clan_brain() if claim.has_method("get_clan_brain") else null
+	return brain != null and brain.has_method("is_hunt_looting") and bool(brain.is_hunt_looting())
+
+
+func _hunt_body_is_the_job() -> bool:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return false
+	var claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+	if claim == null:
+		return false
+	var brain: Variant = claim.get_clan_brain() if claim.has_method("get_clan_brain") else null
+	if brain and brain.has_method("hunt_live_prey") and brain.hunt_live_prey() != null:
+		return false
+	return CorpseJobs.is_site_active(claim)
+
+
 func _get_used_slots() -> int:
 	if not npc or not npc.inventory:
 		return 0
@@ -297,6 +327,12 @@ func _try_pull_gather_job() -> bool:
 			}, UnifiedLogger.Level.INFO)
 			_no_gather_job_backoff_until = -999.0
 			return true
+		# The hunting party stays on the body. Berries do not take a man off it.
+		if bool(npc.get_meta("hunt_joined", false)):
+			return true
+	# The body is not open yet this frame. Do not pick mushrooms while the hunt is already looting.
+	if _hunt_is_looting():
+		return true
 	
 	var assignment: Dictionary = _TerritoryJobService.next_job(land_claim, npc)
 	_TerritoryJobService.apply_assignment(npc, assignment)
@@ -321,6 +357,13 @@ func _assign_next_job() -> void:
 	var claim: Node2D = npc.get_my_land_claim() as Node2D if npc.has_method("get_my_land_claim") else null
 	if claim == null:
 		_hold_next_job_steer()
+		return
+	if CorpseJobs.is_site_active(claim):
+		if CorpseJobs.try_assign_job(claim, npc):
+			return
+		if bool(npc.get_meta("hunt_joined", false)):
+			return
+	if _hunt_is_looting():
 		return
 	var assignment: Dictionary = _TerritoryJobService.next_job(claim, npc)
 	_TerritoryJobService.apply_assignment(npc, assignment)

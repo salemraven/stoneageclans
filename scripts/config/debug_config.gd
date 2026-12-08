@@ -96,8 +96,16 @@ var enable_throw_debug: bool = false
 var enable_session_quickstart: bool = false
 ## Player camp, one AI just past the wake line, one AI farther east. Same stock and herd ring. CLI: `--pace-arena`
 var enable_pace_arena: bool = false
+## Empty hands, no other clans. A few women, sheep, goats, and deer near the origin. CLI: `--open-field`
+var enable_open_field: bool = false
+## Log every food item added to claim/campfire stockpiles (console + playtest JSONL). CLI: `--claim-food-audit`
+var enable_claim_food_audit: bool = false
+## Legacy dev cushion: 120 berries / 80 grain / 30 meat when placing a player land claim. Off by default. CLI: `--player-claim-starter-food`
+var enable_player_claim_starter_food: bool = false
 ## Five living huts on a player claim, with claim wood and stone for one specialty each. CLI: `--hut-tier-test`
 var enable_hut_tier_test: bool = false
+## Player claim, one living hut, one woman. CLI: `--test-village`
+var enable_test_village: bool = false
 ## Spawn N AI caveman+claim clans in a ring around the player on a normal start (not harnesses). CLI: `--eval-ai-claims` / `--eval-ai-claims 0` to off.
 var eval_ai_claims_near_start: int = 0
 ## Skip chunk camps and density backfill. CLI: `--no-ai-clans`
@@ -126,6 +134,8 @@ var enable_ai_village_probe: bool = false
 var enable_ai_raid_probe: bool = false
 ## Observer without the forced raid, so a hunt can finish looting. CLI: `--hunt-loot-proof`
 var enable_hunt_loot_proof: bool = false
+## One AI clan and one prey layout. CLI: `--hunt-watch stalk|drive|run|mammoth`
+var hunt_watch_style: String = ""
 ## Enough fighters to pass the raid gate, no forced march. CLI: `--raid-decision-proof`
 var enable_raid_decision_proof: bool = false
 var enable_raid_capture_proof: bool = false
@@ -293,6 +303,21 @@ func _parse_command_line_args() -> void:
 		enable_ai_combat_observe = true
 		print("✓ Hunt loot proof: no forced raid, clans may finish a butcher")
 
+	var watch_at: int = args.find("--hunt-watch")
+	if watch_at >= 0:
+		var watch_style := "stalk"
+		if watch_at + 1 < args.size():
+			var watch_next := str(args[watch_at + 1])
+			if not watch_next.begins_with("--"):
+				watch_style = watch_next
+		if watch_style != "stalk" and watch_style != "drive" and watch_style != "run" and watch_style != "mammoth":
+			push_warning("Unknown --hunt-watch '%s'. Using stalk." % watch_style)
+			watch_style = "stalk"
+		hunt_watch_style = watch_style
+		no_ai_clans = true
+		npcs_ignore_player = true
+		print("✓ Hunt watch: one clan, 5 men, low meat, layout=%s. Clansmen ignore the player." % watch_style)
+
 	if "--raid-decision-proof" in args:
 		enable_raid_decision_proof = true
 		if session_quit_after_seconds <= 0.0:
@@ -358,6 +383,34 @@ func _parse_command_line_args() -> void:
 	if "--hut-tier-test" in args:
 		enable_hut_tier_test = true
 		print("✓ Hut tier test: player claim, 5 living huts, claim wood and stone for one upgrade each")
+
+	if "--test-village" in args:
+		enable_test_village = true
+		no_ai_clans = true
+		var wgc_village: Node = get_node_or_null("/root/WorldGenConfig")
+		if wgc_village:
+			wgc_village.wild_woman_chunk_chance = 0.0
+			wgc_village.wild_migratory_chunk_spawns_enabled = false
+		print("✓ Test village: your claim, 1 living hut, 1 woman. No other clans.")
+
+	if "--open-field" in args:
+		enable_open_field = true
+		no_ai_clans = true
+		enable_claim_food_audit = true
+		var wgc_field: Node = get_node_or_null("/root/WorldGenConfig")
+		if wgc_field:
+			wgc_field.wild_woman_chunk_chance = 0.0
+			wgc_field.wild_migratory_chunk_spawns_enabled = false
+		print("✓ Open field: campfire in bag, no other clans. Women, sheep, a goat, and deer are planted near you.")
+		print("✓ Claim food audit on (console lines tagged [CLAIM_FOOD])")
+
+	if "--claim-food-audit" in args:
+		enable_claim_food_audit = true
+		print("✓ Claim food audit enabled")
+
+	if "--player-claim-starter-food" in args:
+		enable_player_claim_starter_food = true
+		print("✓ Player land-claim starter food enabled (120 berries / 80 grain / 30 meat)")
 
 	if "--pace-arena" in args:
 		enable_pace_arena = true

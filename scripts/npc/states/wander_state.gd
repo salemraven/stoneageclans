@@ -4,9 +4,23 @@ extends "res://scripts/npc/states/base_state.gd"
 # For cavemen: Also handles automatic land claim placement
 
 const _RTS_FORM_CFG := preload("res://scripts/config/rts_formation_config.gd").RTS_CONFIG
+const PEN_WANDER_RADIUS := 96.0
 const _TerritoryJobService = preload("res://scripts/systems/territory_job_service.gd")
+const CorpseJobs = preload("res://scripts/systems/corpse_job_service.gd")
 
 var wander_radius: float = 300.0  # Increased wander radius
+
+
+func _graze_around_pen(pen: Node2D) -> void:
+	if npc == null or npc.steering_agent == null or pen == null or not is_instance_valid(pen):
+		return
+	var agent = npc.steering_agent
+	var center: Vector2 = pen.global_position
+	var same_center: bool = agent.get("wander_center") != null and (agent.wander_center as Vector2).distance_to(center) < 8.0
+	var same_radius: bool = agent.get("wander_radius") != null and absf(float(agent.wander_radius) - PEN_WANDER_RADIUS) < 1.0
+	if same_center and same_radius and int(agent.current_mode) == 3:
+		return
+	agent.set_wander(center, PEN_WANDER_RADIUS)
 
 
 func _is_party_hunt_debug_graze() -> bool:
@@ -28,6 +42,19 @@ func _wild_wander_center_radius() -> Vector3:
 
 	if _is_party_hunt_debug_graze():
 		return _party_hunt_graze_center_radius()
+
+	var stock_goal_meta := ""
+	if npc.has_meta("deer_stock_goal"):
+		stock_goal_meta = "deer_stock_goal"
+	elif npc.has_meta("livestock_stock_goal"):
+		stock_goal_meta = "livestock_stock_goal"
+	if stock_goal_meta != "":
+		var goal_v: Variant = npc.get_meta(stock_goal_meta)
+		if goal_v is Vector2:
+			var goal := goal_v as Vector2
+			if npc.global_position.distance_to(goal) > 48.0:
+				return Vector3(goal.x, goal.y, 36.0)
+			npc.remove_meta(stock_goal_meta)
 
 	if npc.has_method("is_territorial_movement") and npc.is_territorial_movement():
 		var tr_v = npc.get("territorial_radius")
@@ -104,11 +131,13 @@ func _clear_return_home_metas() -> void:
 		fsm.drop_cached_priority("wander")
 
 func enter() -> void:
-	# Sheep/goats headed to Farm/Dairy: do NOT overwrite steering - let them reach assigned building
+	# Sheep/goats headed to a pen keep walking there. Once inside, they graze around the pen.
 	var npc_type_enter: String = npc.get("npc_type") if npc else ""
 	var ab = OccupationSystem.get_workplace(npc) if (OccupationSystem and npc) else null
 	if (npc_type_enter == "sheep" or npc_type_enter == "goat") and ab and is_instance_valid(ab):
-		return  # Keep current steering target (building)
+		if OccupationSystem.get_ref_state(npc) == OccupationSystem.OccupationState.OCCUPIED:
+			_graze_around_pen(ab)
+		return
 	
 	# PRODUCTIVITY RULE: Track when caveman/clansman enters wander state
 	var now_enter: float = Time.get_ticks_msec() / 1000.0
@@ -344,13 +373,19 @@ func can_enter() -> bool:
 func update(delta: float) -> void:
 	if not npc:
 		return
+	if npc.has_method("is_dead") and npc.is_dead():
+		return
+	if npc.has_meta("is_corpse") and bool(npc.get_meta("is_corpse")):
+		return
 	
 	# Sheep/goats pathing to Farm/Dairy: don't overwrite steering
 	var npc_type_upd: String = npc.get("npc_type") if npc else ""
 	if (npc_type_upd == "sheep" or npc_type_upd == "goat"):
 		var ab_upd = OccupationSystem.get_workplace(npc) if (OccupationSystem and npc) else null
 		if ab_upd and is_instance_valid(ab_upd):
-			return  # Let npc_base._check_and_assign_to_building handle movement
+			if OccupationSystem.get_ref_state(npc) == OccupationSystem.OccupationState.OCCUPIED:
+				_graze_around_pen(ab_upd)
+			return
 	
 	# CRITICAL: Exit immediately if following - party (fighters) vs herd (wild herdables)
 	if _is_following():
@@ -432,6 +467,11 @@ func update(delta: float) -> void:
 						npc.remove_meta("is_depositing")
 					if npc.steering_agent and npc.steering_agent.has_method("restore_original_speed"):
 						npc.steering_agent.restore_original_speed()
+					if bool(npc.get_meta("hunt_joined", false)) and CorpseJobs.is_site_active(land_claim):
+						if fsm and fsm.has_method("change_state"):
+							fsm.evaluation_timer = 0.0
+							fsm.change_state("gather", true)
+						return
 					var arrived: Dictionary = _TerritoryJobService.next_job(land_claim, npc)
 					_TerritoryJobService.apply_assignment(npc, arrived)
 					return

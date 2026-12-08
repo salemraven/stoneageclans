@@ -91,15 +91,14 @@ static func emit_attack_swing(origin: Node2D) -> void:
 	register_sound(origin.global_position, vol, &"attack")
 
 
-## Reserved for future spear-throw gameplay. Disabled until throw art/VFX and ranged pipeline exist.
-static func emit_spear_throw(origin: Node2D) -> void:
-	const SPEAR_THROW_ENABLED: bool = false
-	if not SPEAR_THROW_ENABLED:
-		return
-	if not origin or not is_instance_valid(origin):
+## Heard at the thrower and at the aim point. Volume 120 only reaches about 240px, short of spear range.
+static func emit_spear_throw(origin: Node2D, aim_point: Vector2) -> void:
+	if origin == null or not is_instance_valid(origin):
 		return
 	var vol: float = NPCConfig.sound_spear_throw_volume if NPCConfig else 120.0
 	register_sound(origin.global_position, vol, &"throw")
+	if origin.global_position.distance_squared_to(aim_point) > 64.0:
+		register_sound(aim_point, vol, &"throw")
 
 
 static func emit_horn(origin: Node2D) -> void:

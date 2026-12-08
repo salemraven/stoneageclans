@@ -133,7 +133,8 @@ func _npc_should_sim_awake(npc: Node, main: Node) -> bool:
 		return true
 	# Eval watch modes: keep claim NPCs awake so you can see AI walk/work.
 	var dc: Node = get_node_or_null("/root/DebugConfig")
-	if dc and (bool(dc.get("enable_eval_camp")) or bool(dc.get("enable_eval_ai_arena")) or bool(dc.get("enable_ai_combat_observe"))):
+	var hunt_watch := dc != null and str(dc.get("hunt_watch_style")) != ""
+	if dc and (bool(dc.get("enable_eval_camp")) or bool(dc.get("enable_eval_ai_arena")) or bool(dc.get("enable_ai_combat_observe")) or hunt_watch):
 		var interest: Node = get_node_or_null("/root/WorldInterestManager")
 		var claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
 		if claim and (interest == null or bool(interest.call("is_claim_active", claim))):

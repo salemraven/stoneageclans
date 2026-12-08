@@ -31,7 +31,19 @@ func _run() -> void:
 		print("HUNT_LOOT looting blocks joined ok=no")
 	else:
 		print("HUNT_LOOT looting blocks joined ok=yes")
-	var stall_sec: float = brain.LOOT_STALL_SEC
+	var stall_sec: float = brain._loot_stall_sec()
+	var retreat_sec: float = brain._retreat_complete_sec()
+	var cfg: Node = root.get_node_or_null("NPCConfig")
+	if cfg == null or not is_equal_approx(stall_sec, float(cfg.hunt_loot_stall_sec)) or not is_equal_approx(retreat_sec, float(cfg.hunt_retreat_complete_sec)):
+		failed += 1
+		print("HUNT_LOOT clocks read config ok=no")
+	else:
+		print("HUNT_LOOT clocks read config ok=yes")
+	if brain_script.retreat_complete(retreat_sec, retreat_sec) or not brain_script.retreat_complete(retreat_sec + 0.01, retreat_sec):
+		failed += 1
+		print("HUNT_LOOT retreat clock ok=no")
+	else:
+		print("HUNT_LOOT retreat clock ok=yes")
 	if brain_script.loot_yield_stalled(5, 5, 10.0, 10.0 + stall_sec - 0.1, stall_sec):
 		failed += 1
 		print("HUNT_LOOT stall waits ok=no")
@@ -67,6 +79,51 @@ func _run() -> void:
 		print("HUNT_LOOT stall keeps carcass ok=no")
 	else:
 		print("HUNT_LOOT stall keeps carcass ok=yes")
+	var flag := Node2D.new()
+	var deer := Node2D.new()
+	var near_a := Node2D.new()
+	var near_b := Node2D.new()
+	root.add_child(flag)
+	root.add_child(deer)
+	root.add_child(near_a)
+	root.add_child(near_b)
+	flag.position = Vector2.ZERO
+	deer.position = Vector2(400, 0)
+	near_a.position = Vector2(20, 0)
+	near_b.position = Vector2(40, 0)
+	flag.set_meta("hunt_party_leader", near_a)
+	flag.set_meta("hunt_party_followers", [near_b])
+	brain.territory = flag
+	brain.hunt_intent["style"] = "drive"
+	if brain._place_drive_waiters(deer):
+		failed += 1
+		print("HUNT_LOOT short party stays normal ok=no")
+	elif near_a.has_meta("hunt_drive_quiet") or near_b.has_meta("hunt_drive_quiet"):
+		failed += 1
+		print("HUNT_LOOT short party stays normal ok=no")
+	else:
+		brain.hunt_intent["style"] = "stalk"
+		print("HUNT_LOOT short party stays normal ok=yes")
+	var far_man := Node2D.new()
+	root.add_child(far_man)
+	far_man.position = Vector2(80, 0)
+	flag.set_meta("hunt_party_followers", [near_b, far_man])
+	if not brain._place_drive_waiters(deer):
+		failed += 1
+		print("HUNT_LOOT three men can go past ok=no")
+	elif not (near_b.has_meta("hunt_drive_quiet") or far_man.has_meta("hunt_drive_quiet")):
+		failed += 1
+		print("HUNT_LOOT three men can go past ok=no")
+	elif bool(near_a.get_meta("hunt_drive_quiet", false)):
+		failed += 1
+		print("HUNT_LOOT three men can go past ok=no")
+	else:
+		print("HUNT_LOOT three men can go past ok=yes")
+	near_a.queue_free()
+	near_b.queue_free()
+	far_man.queue_free()
+	flag.queue_free()
+	deer.queue_free()
 	man.queue_free()
 	claim.queue_free()
 	corpse.queue_free()

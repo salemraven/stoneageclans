@@ -55,6 +55,8 @@ func update_follow_wild(_delta: float) -> bool:
 func attach(new_herder: Node2D) -> void:
 	if not _npc or not new_herder or not is_instance_valid(new_herder):
 		return
+	if new_herder.has_meta("hunt_joined") and bool(new_herder.get_meta("hunt_joined")):
+		return
 	if _npc.is_herded and _npc.herder == new_herder:
 		return
 	if HerdManager and not HerdManager.can_add_herd_animal(new_herder, _npc):
@@ -74,8 +76,8 @@ func attach(new_herder: Node2D) -> void:
 	_npc.is_herded = true
 	_npc.herder = new_herder
 	_npc.herd_mentality_active = true
-	if _npc.has_method("pause_migration") and _npc.is_migratory():
-		_npc.pause_migration()
+	if _npc.has_method("refresh_migration"):
+		_npc.refresh_migration()
 	if HerdManager:
 		HerdManager.register_follower(new_herder, _npc)
 	if "herded_count" in new_herder:
@@ -125,8 +127,8 @@ func detach() -> void:
 	_npc.herder = null
 	_npc.follow_is_ordered = false
 	_npc.herd_mentality_active = false
-	if _npc.has_method("resume_migration") and _npc.is_migratory() and _npc.is_herdable_type:
-		_npc.resume_migration()
+	if _npc.has_method("refresh_migration"):
+		_npc.refresh_migration()
 	herder_instance_id = 0
 	if old:
 		detached.emit(old)

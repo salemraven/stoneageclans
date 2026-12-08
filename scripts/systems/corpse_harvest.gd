@@ -20,8 +20,8 @@ static func _npc_type_of(n: Node) -> String:
 static func _fallback_yields(npc_type: String) -> Dictionary:
 	var key: String = npc_type.to_lower()
 	var table: Dictionary = {
-		"sheep": {"meat": 2, "hide": 1, "bone": 0},
-		"goat": {"meat": 2, "hide": 1, "bone": 0},
+		"sheep": {"meat": 3, "hide": 1, "bone": 1},
+		"goat": {"meat": 3, "hide": 1, "bone": 1},
 		"deer": {"meat": 5, "hide": 4, "bone": 3},
 		"woman": {"meat": 2, "hide": 1, "bone": 2},
 		"caveman": {"meat": 3, "hide": 1, "bone": 2},

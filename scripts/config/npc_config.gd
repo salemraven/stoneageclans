@@ -112,6 +112,8 @@ enum WildRole { PREY, PREDATOR, NONE }
 @export var herd_npc_type_priority_goat: float = 1.0  # Priority multiplier for goats
 @export var herd_velocity_toward_claim_bonus: float = 1.5  # Priority bonus for NPCs moving toward land claim
 @export var herd_detection_range: float = 1700.0  # Caveman detection range for wild NPCs (px)
+@export var tracking_range_px: float = 3400.0  # Find distance. Placeholder until skills exist.
+@export var tracking_hold_range_px: float = 5100.0  # Keep a trail already held. Never used to start a new one.
 @export var herd_inventory_entry_threshold: float = 0.72  # Max inventory fill (0-1) to enter herd_wildnpc; 0.72 = allow when under 72% full (productivity: more herding)
 @export var herd_max_no_target_time: float = 9.0  # Base no-target timeout; exit after 2x this (18s) - stay searching longer
 @export var herd_delivery_cooldown_sec: float = 5.5  # Cooldown after delivery before re-entering herd_wildnpc (shorter = more herding)
@@ -341,6 +343,50 @@ enum WildRole { PREY, PREDATOR, NONE }
 @export var hunt_hide_threshold: int = 1
 ## Faster re-hunt when need_pressure is high (meat/hide starvation + buffer).
 @export var hunt_cooldown_hungry_sec: float = 20.0
+## Before the first hit. Placeholder for balance.
+@export var hunt_active_timeout_sec: float = 120.0
+## Party never gathers. Placeholder for balance.
+@export var hunt_recruit_timeout_sec: float = 30.0
+## After a hit, only while the party cannot hurt the animal. Placeholder for balance.
+@export var hunt_contact_timeout_sec: float = 120.0
+## Deer inside this of each other count as together. Placeholder for balance.
+@export var hunt_drive_herd_radius_px: float = 500.0
+@export var hunt_drive_give_up_sec: float = 45.0
+@export var hunt_drive_min_deer: int = 3
+@export var hunt_drive_min_hunters: int = 3
+## The party drops from a walk to a quiet stalk inside this. Farther than a deer sees, and outside the spear throw. Placeholder for balance.
+@export var hunt_stalk_sight_px: float = 800.0
+## Crouch speed against his walk. Placeholder for balance. The endurance meter will own this later.
+@export var hunt_stalk_speed_mult: float = 0.55
+## After the first man is in the spear band, the others this long may still arrive. Then they throw. Placeholder for balance.
+@export var hunt_volley_wait_sec: float = 1.0
+## On a stalk, the leader stands until the others are on their spots, or this long. Placeholder for balance.
+@export var hunt_party_form_sec: float = 8.0
+## On a stalk, the leader stands until each man has put what he is carrying into the land claim's building inventory, or this long. Spears and stones stay. Placeholder for balance.
+@export var hunt_party_dump_sec: float = 20.0
+## A man is in his spot when he is this close to the step behind the leader. Placeholder for balance.
+@export var hunt_party_slot_px: float = 40.0
+## Last-spear step-in. The existing 0-1 bravery roll. Placeholder for balance.
+@export var deer_thrust_bravery: float = 0.25
+@export var raid_thrust_bravery: float = 0.50
+@export var mammoth_thrust_bravery: float = 0.70
+## On a hunt, a step this far past spear range does not wipe an aim that has already started. He still throws only from inside spear range. Placeholder for balance.
+@export var hunt_aim_slack_px: float = 48.0
+## Spear pose stays up this long, plus a per-hunter slice of the stagger. Placeholder for balance.
+@export var spear_aim_sec: float = 0.75
+@export var spear_aim_stagger_sec: float = 0.4
+## A hit deer stays on deer_winded_speed_mult at or under this stamina. Placeholder for balance.
+@export var hunt_deer_tire_stamina: float = 20.0
+## How often a fleeing deer picks a new open heading. Placeholder for balance.
+@export var deer_flee_heading_sec: float = 0.35
+## Chance a spear is gone when it lands. Placeholder for balance. Read at landing.
+@export var spear_break_chance: float = 0.35
+## A clansman takes a ground spear only inside this. Placeholder for balance. Read at the check.
+@export var spear_pickup_radius_px: float = 36.0
+## Nobody cuts the carcass for this long. The hunt ends. The body stays a gather job. Placeholder for balance.
+@export var hunt_loot_stall_sec: float = 45.0
+## After they turn for home, the hunt ends once this passes. Placeholder for balance.
+@export var hunt_retreat_complete_sec: float = 35.0
 
 @export_group("Hunting / Deer / Sound")
 @export var deer_base_speed: float = 140.0

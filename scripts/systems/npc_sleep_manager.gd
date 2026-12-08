@@ -1,6 +1,8 @@
 extends Node
 ## Tier-B NPC storage — data-only records for off-chunk / sleeping clan members.
 
+const HutSpecialtyScript = preload("res://scripts/buildings/hut_specialty.gd")
+
 var _sleeping: Dictionary = {}  # network_id -> Dictionary record
 var _by_chunk: Dictionary = {}  # "cx,cy" -> Array[int network_ids]
 
@@ -46,6 +48,7 @@ func sleep_npcs_in_chunk(chunk: Vector2i, main: Node) -> void:
 			party_ids[int(id)] = true
 	var origin := Vector2(float(chunk.x), float(chunk.y)) * ChunkUtils.CHUNK_SIZE
 	var size := ChunkUtils.CHUNK_SIZE
+	_freeze_pens_in_chunk(origin, size)
 	for npc in main.get_tree().get_nodes_in_group("npcs"):
 		if not is_instance_valid(npc):
 			continue
@@ -64,6 +67,8 @@ func sleep_npcs_in_chunk(chunk: Vector2i, main: Node) -> void:
 			continue
 		var ct = npc.get("combat_target")
 		if ct != null and is_instance_valid(ct):
+			continue
+		if npc.has_meta("hunt_joined") or npc.has_meta("active_hunt_prey") or npc.has_meta("hunt_butchering"):
 			continue
 		sleep_npc(npc)
 
@@ -86,6 +91,7 @@ func wake_npcs_in_chunk(chunk: Vector2i, parent: Node2D, main: Node) -> void:
 		main.call("spawn_npc_from_sleep_data", data, parent)
 		_sleeping.erase(int(nid))
 	_by_chunk.erase(ck)
+	_release_awake_pens(chunk)
 
 
 func get_sleeping_count() -> int:
@@ -125,6 +131,34 @@ func discard_people_for_clan(clan_name: String) -> int:
 		removed += 1
 		_remove_from_chunk_index(nid)
 	return removed
+
+
+func _freeze_pens_in_chunk(origin: Vector2, size: float) -> void:
+	for building in get_tree().get_nodes_in_group("buildings"):
+		if building == null or not is_instance_valid(building) or not building.has_method("is_pen_hut"):
+			continue
+		if not building.call("is_pen_hut"):
+			continue
+		if not (building is Node2D):
+			continue
+		var pos: Vector2 = (building as Node2D).global_position
+		if pos.x < origin.x or pos.y < origin.y or pos.x >= origin.x + size or pos.y >= origin.y + size:
+			continue
+		HutSpecialtyScript.freeze_pen_for_sleep(building)
+
+
+func _release_awake_pens(chunk: Vector2i) -> void:
+	if ChunkUtils == null:
+		return
+	var origin := Vector2(float(chunk.x), float(chunk.y)) * ChunkUtils.CHUNK_SIZE
+	var size := ChunkUtils.CHUNK_SIZE
+	for building in get_tree().get_nodes_in_group("buildings"):
+		if building == null or not is_instance_valid(building) or not (building is Node2D):
+			continue
+		var pos: Vector2 = (building as Node2D).global_position
+		if pos.x < origin.x or pos.y < origin.y or pos.x >= origin.x + size or pos.y >= origin.y + size:
+			continue
+		HutSpecialtyScript.release_pen_sleep_if_awake(building)
 
 
 func _is_clan_person(npc: Node) -> bool:

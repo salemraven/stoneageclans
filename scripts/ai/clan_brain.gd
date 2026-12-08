@@ -33,6 +33,11 @@ const AbstractGatherScript = preload("res://scripts/systems/abstract_gather.gd")
 const DormantCampProgressScript = preload("res://scripts/systems/dormant_camp_progress.gd")
 const ClanFoodBufferScript = preload("res://scripts/systems/clan_food_buffer.gd")
 const RaidMotivePickerScript = preload("res://scripts/ai/raid_motive_picker.gd")
+const HuntStyleScript = preload("res://scripts/ai/hunt_style.gd")
+const WeaponUseScript = preload("res://scripts/combat/weapon_use.gd")
+const ThrowHitResolverScript = preload("res://scripts/combat/throw_hit_resolver.gd")
+const ThrownProjectileScript = preload("res://scripts/combat/thrown_projectile.gd")
+const HostileIndexScript = preload("res://scripts/systems/hostile_entity_index.gd")
 
 # === Signals for UI/Visual Feedback ===
 # Note: RefCounted doesn't support signals directly, but territory can emit them
@@ -260,7 +265,7 @@ func update(delta: float) -> void:
 	
 	# Phase 3: Update active hunt / raid — skip for player clans and AI survival mode
 	if SettlementPartyScript.scores_auto_hunt(is_player_clan) and not _is_survival_mode:
-		_update_hunt()
+		_update_hunt(delta)
 	if SettlementPartyScript.scores_auto_hunt(is_player_clan) and not _is_survival_mode:
 		_update_raid(delta)
 	
@@ -313,6 +318,8 @@ func should_run_live_sim() -> bool:
 		if health and health.get("is_dead") == true:
 			continue
 		saw_person = true
+		if bool(npc.get_meta("hunt_joined", false)):
+			return true
 		if _member_requires_live_camp(npc):
 			return true
 	return false
@@ -324,7 +331,8 @@ func _eval_watch_keeps_camp_live() -> bool:
 		dc = territory.get_tree().root.get_node_or_null("DebugConfig")
 	if dc == null:
 		return false
-	if not (bool(dc.get("enable_eval_camp")) or bool(dc.get("enable_eval_ai_arena")) or bool(dc.get("enable_ai_combat_observe"))):
+	var hunt_watch := str(dc.get("hunt_watch_style")) != ""
+	if not (bool(dc.get("enable_eval_camp")) or bool(dc.get("enable_eval_ai_arena")) or bool(dc.get("enable_ai_combat_observe")) or hunt_watch):
 		return false
 	var interest: Node = territory.get_tree().root.get_node_or_null("WorldInterestManager")
 	if interest == null or not interest.has_method("is_claim_active"):
@@ -3362,8 +3370,6 @@ const RAID_POPULATION_THRESHOLD: int = 6
 
 # Hunting party (Area of Hunt)
 const HUNT_COOLDOWN_SEC: float = 45.0
-## No slice for this long: end the hunt. The carcass stays a gather job.
-const LOOT_STALL_SEC: float = 45.0
 const HUNT_CHASE_SPEED_MULT: float = 1.85
 const HUNT_CHASE_MIN_SPEED: float = 170.0
 enum HuntIntentState { NONE, RECRUITING, ACTIVE, LOOTING, RETREATING }
@@ -3378,10 +3384,29 @@ var hunt_intent: Dictionary = {
 	"use_stalk_approach": false,
 	"need_pressure": 0.0,
 	"target_type": "",
+	"style": "",
+	"hit": false,
+	"hp_seen": -1,
+	"had_contact": false,
+	"contact_idle": 0.0,
+	"second_deer": false,
+	"extra_checked": false,
+	"butcher_first": 0,
+	"pending_butcher": 0,
+	"drive_sprung": false,
+	"drive_placed": false,
+	"volley_open": false,
+	"volley_from": 0.0,
+	"party_ready": false,
+	"party_form_from": 0.0,
+	"dump_released": false,
+	"party_dump_from": 0.0,
 }
 var _last_hunt_time: float = -120.0
 ## Emit at most one `hunt_prey_escaped` per hunt when target node is lost (despawn) while ACTIVE.
 var _hunt_prey_lost_logged: bool = false
+var _hunt_sample_at: float = 0.0
+var _hunt_tired_logged: bool = false
 var _loot_butcher_nudge_at: float = 0.0
 var _loot_yield_seen: int = -1
 var _loot_yield_changed_at: float = 0.0
@@ -4732,7 +4757,8 @@ func _pick_raid_prize_building(enemy_claim: Node, goal: String) -> Node:
 			if not _building_has_woman(b):
 				continue
 		elif goal == RaidMotivePickerScript.GOAL_TAKE_ANIMALS:
-			if btype != ResourceData.ResourceType.FARM and btype != ResourceData.ResourceType.DAIRY_FARM:
+			var pen_hut := btype == ResourceData.ResourceType.LIVING_HUT and str(b.get("hut_specialty")) == "pen"
+			if btype != ResourceData.ResourceType.FARM and btype != ResourceData.ResourceType.DAIRY_FARM and not pen_hut:
 				continue
 			if not _building_has_animals(b):
 				continue
@@ -5103,6 +5129,9 @@ func _evaluate_hunt_opportunity() -> void:
 		return
 	if hunt_intent["state"] != HuntIntentState.NONE:
 		return
+	if territory.has_meta("hunt_watch_live_until"):
+		if Time.get_ticks_msec() / 1000.0 < float(territory.get_meta("hunt_watch_live_until")):
+			return
 	if is_raiding():
 		return
 	if alert_level >= AlertLevel.SKIRMISH:
@@ -5131,10 +5160,10 @@ func _evaluate_hunt_opportunity() -> void:
 	var available: int = cavemen.size() - defender_quota
 	if available < min_h:
 		return
-	var huntables: Array = territory.get_huntables_in_aoh() if territory.has_method("get_huntables_in_aoh") else []
-	if huntables.is_empty():
+	const TrackingQueryScript = preload("res://scripts/systems/tracking_query.gd")
+	if not TrackingQueryScript.authority_ok():
 		return
-	var target: Node = _pick_nearest_huntable(huntables)
+	var target: Node = TrackingQueryScript.nearest_prey(territory.global_position, territory)
 	if not target or not is_instance_valid(target):
 		return
 	var hunter_quota: int = clampi(available, min_h, max_h)
@@ -5150,13 +5179,27 @@ func _start_hunt(target: Node, hunter_quota: int, need_pressure: float = 0.0) ->
 		return
 	_hunt_prey_lost_logged = false
 	var tname: String = str(target.get("npc_type")) if target.get("npc_type") != null else "prey"
-	var stalk: bool = false
-	if territory and tname == "deer":
-		var dist_claim: float = territory.global_position.distance_to(target.global_position)
-		stalk = dist_claim > 620.0
-	hunt_intent["use_stalk_approach"] = stalk
+	hunt_intent["use_stalk_approach"] = false
 	hunt_intent["need_pressure"] = need_pressure
 	hunt_intent["target_type"] = tname
+	hunt_intent["style"] = HuntStyleScript.pick_style(tname, _prey_wounded(target), _deer_together(target), hunter_quota)
+	hunt_intent["hit"] = false
+	hunt_intent["hp_seen"] = _prey_hp(target)
+	hunt_intent["had_contact"] = false
+	hunt_intent["contact_idle"] = 0.0
+	hunt_intent["second_deer"] = false
+	hunt_intent["extra_checked"] = false
+	hunt_intent["butcher_first"] = 0
+	hunt_intent["pending_butcher"] = 0
+	hunt_intent["drive_sprung"] = false
+	hunt_intent["drive_placed"] = false
+	hunt_intent["stalking"] = false
+	hunt_intent["volley_open"] = false
+	hunt_intent["volley_from"] = 0.0
+	hunt_intent["party_ready"] = false
+	hunt_intent["party_form_from"] = 0.0
+	hunt_intent["dump_released"] = false
+	hunt_intent["party_dump_from"] = 0.0
 	if target is Node:
 		target.set_meta("active_hunt_prey", clan_name)
 	print("🎯 ClanBrain %s: Starting hunt vs %s (need_pressure=%.2f)" % [clan_name, tname, need_pressure])
@@ -5186,6 +5229,706 @@ func _start_hunt(target: Node, hunter_quota: int, need_pressure: float = 0.0) ->
 			)
 	_form_hunt_party(hunter_quota)
 
+func _hunt_index() -> Node:
+	if territory == null or not is_instance_valid(territory):
+		return null
+	var tree: SceneTree = territory.get_tree()
+	if tree == null:
+		return null
+	return tree.root.get_node_or_null("HostileEntityIndex")
+
+
+func _prey_near(origin: Vector2, radius: float) -> Array:
+	var index: Node = _hunt_index()
+	if index == null or not index.has_method("get_in_range"):
+		return []
+	return index.get_in_range(origin, radius, HostileIndexScript.FILTER_HUNT_PREY, null)
+
+
+func _prey_hp(body: Node) -> int:
+	if body == null or not is_instance_valid(body):
+		return 0
+	var hc: Node = body.get_node_or_null("HealthComponent")
+	if hc == null or hc.get("current_hp") == null:
+		return 0
+	return int(hc.current_hp)
+
+
+func _prey_wounded(body: Node) -> bool:
+	if body == null or not is_instance_valid(body):
+		return false
+	var hc: Node = body.get_node_or_null("HealthComponent")
+	if hc == null or hc.get("current_hp") == null or hc.get("max_hp") == null:
+		return false
+	return int(hc.current_hp) < int(hc.max_hp)
+
+
+func _deer_together(body: Node) -> int:
+	if body == null or str(body.get("npc_type")) != "deer":
+		return 0
+	var radius: float = 500.0
+	if NPCConfig and "hunt_drive_herd_radius_px" in NPCConfig:
+		radius = float(NPCConfig.hunt_drive_herd_radius_px)
+	var count: int = 0
+	for other in _prey_near(body.global_position, radius):
+		if str(other.get("npc_type")) == "deer":
+			count += 1
+	return maxi(count, 1)
+
+
+func _node_from_id(id: int) -> Node:
+	if id == 0:
+		return null
+	var found: Variant = instance_from_id(id)
+	if found == null or not is_instance_valid(found) or not (found is Node):
+		return null
+	return found as Node
+
+
+func _living_hunt_members() -> Array:
+	var out: Array = []
+	for n in _collect_hunt_party_members():
+		if not is_instance_valid(n):
+			continue
+		if n.has_method("is_dead") and n.is_dead():
+			continue
+		out.append(n)
+	return out
+
+
+func _hunt_party_in_spear(body: Node) -> bool:
+	if body == null or not is_instance_valid(body):
+		return false
+	var reach: float = ThrowHitResolverScript.SPEAR_RANGE_PX
+	for h in _living_hunt_members():
+		if h.global_position.distance_to(body.global_position) <= reach:
+			return true
+	return false
+
+
+func _hunter_can_throw(hunter: Node) -> bool:
+	var ammo: int = WeaponUseScript.throw_ammo(
+		WeaponUseScript.item_count(hunter, ResourceData.ResourceType.SPEAR),
+		WeaponUseScript.item_count(hunter, ResourceData.ResourceType.STONE)
+	)
+	return ammo != ResourceData.ResourceType.NONE
+
+
+func _melee_reach(hunter: Node) -> float:
+	var comp: Node = hunter.get_node_or_null("CombatComponent")
+	if comp != null and comp.get("attack_range") != null:
+		return float(comp.attack_range)
+	return 100.0
+
+
+func _hunt_any_throw() -> bool:
+	for h in _living_hunt_members():
+		if _hunter_can_throw(h):
+			return true
+	return false
+
+
+func _hunt_any_step(body: Node) -> bool:
+	for h in _living_hunt_members():
+		if WeaponUseScript.will_step_in(h, body):
+			return true
+	return false
+
+
+func _hunt_can_hurt(body: Node) -> bool:
+	if body == null or not is_instance_valid(body):
+		return false
+	var spear: float = ThrowHitResolverScript.SPEAR_RANGE_PX
+	for h in _living_hunt_members():
+		var dist: float = h.global_position.distance_to(body.global_position)
+		if dist <= spear and _hunter_can_throw(h):
+			return true
+		if dist <= _melee_reach(h) and WeaponUseScript.will_step_in(h, body):
+			return true
+	return false
+
+
+func _hunt_phase_elapsed() -> float:
+	return (Time.get_ticks_msec() / 1000.0) - float(hunt_intent.get("phase_start_time", 0.0))
+
+
+func _note_hunt_hit(body: Node) -> void:
+	var hp: int = _prey_hp(body)
+	var seen: int = int(hunt_intent.get("hp_seen", -1))
+	if seen < 0:
+		hunt_intent["hp_seen"] = hp
+		return
+	if hp < seen:
+		var first_hit: bool = not bool(hunt_intent.get("hit", false))
+		hunt_intent["hit"] = true
+		hunt_intent["hp_seen"] = hp
+		if first_hit:
+			_hunt_data("hunt_hit", {"prey": _npc_label(body), "hp_from": seen, "hp_to": hp})
+
+
+func _drain_hit_deer(body: Node, delta: float, was_hit: bool) -> void:
+	if not was_hit or body == null or str(body.get("npc_type")) != "deer":
+		return
+	var stats: Node = body.get_node_or_null("Stats")
+	if stats == null or stats.get("stamina") == null:
+		return
+	var rate: float = 5.0
+	if stats.get("stamina_deplete_rate") != null:
+		rate = float(stats.stamina_deplete_rate)
+	stats.stamina = maxf(0.0, float(stats.stamina) - rate * delta)
+	var floor_stamina: float = 20.0
+	if NPCConfig and "hunt_deer_tire_stamina" in NPCConfig:
+		floor_stamina = float(NPCConfig.hunt_deer_tire_stamina)
+	if float(stats.stamina) <= floor_stamina:
+		body.set_meta("hunt_tired", true)
+		if not _hunt_tired_logged:
+			_hunt_tired_logged = true
+			_hunt_data("hunt_tired", {"prey": _npc_label(body), "stamina": float(stats.stamina)})
+
+
+func _clear_drive_marks() -> void:
+	for n in cavemen:
+		if not is_instance_valid(n):
+			continue
+		if n.has_meta("hunt_drive_quiet"):
+			n.remove_meta("hunt_drive_quiet")
+		if n.has_meta("hunt_drive_wait"):
+			n.remove_meta("hunt_drive_wait")
+
+
+func _place_drive_waiters(target: Node) -> bool:
+	if territory == null or target == null or not is_instance_valid(target):
+		return false
+	var members: Array = _living_hunt_members()
+	if members.size() < 3:
+		return false
+	var leader: Node = null
+	if territory.has_meta("hunt_party_leader"):
+		leader = territory.get_meta("hunt_party_leader") as Node
+	var pool: Array = []
+	for m in members:
+		if m != leader:
+			pool.append(m)
+	if pool.is_empty():
+		pool = members.duplicate()
+	var flag: Vector2 = territory.global_position
+	pool.sort_custom(func(a, b):
+		return a.global_position.distance_to(flag) > b.global_position.distance_to(flag)
+	)
+	var count: int = mini(pool.size(), maxi(1, members.size() / 2))
+	var center: Vector2 = target.global_position
+	var away: Vector2 = center - flag
+	if away.length_squared() < 1.0:
+		away = Vector2.RIGHT
+	else:
+		away = away.normalized()
+	var radius: float = 500.0
+	if NPCConfig and "hunt_drive_herd_radius_px" in NPCConfig:
+		radius = float(NPCConfig.hunt_drive_herd_radius_px)
+	var side: Vector2 = Vector2(-away.y, away.x)
+	if count < 1:
+		return false
+	for i in range(count):
+		var waiter: Node = pool[i]
+		var slot: Vector2 = center + away * (radius + 120.0) + side * ((float(i) - float(count - 1) * 0.5) * 48.0)
+		waiter.set_meta("hunt_drive_quiet", true)
+		waiter.set_meta("hunt_drive_wait", slot)
+	var waiter_names: Array = []
+	for i in range(count):
+		waiter_names.append(_npc_label(pool[i]))
+	_hunt_data("hunt_drive_place", {"waiters": waiter_names, "party": members.size(), "prey": _npc_label(target)})
+	return true
+
+
+func _try_spring_drive() -> bool:
+	var reach: float = ThrowHitResolverScript.SPEAR_RANGE_PX
+	var waiters: Array = []
+	for n in _living_hunt_members():
+		if n.has_meta("hunt_drive_quiet") and bool(n.get_meta("hunt_drive_quiet")):
+			waiters.append(n)
+	waiters.sort_custom(func(a, b):
+		return a.get_instance_id() < b.get_instance_id()
+	)
+	for w in waiters:
+		var picked: Node = null
+		var best: float = reach + 1.0
+		for body in _prey_near(w.global_position, reach):
+			if str(body.get("npc_type")) != "deer":
+				continue
+			if body.has_method("is_dead") and body.is_dead():
+				continue
+			var dist: float = w.global_position.distance_to(body.global_position)
+			if dist < best:
+				picked = body
+				best = dist
+		if picked == null:
+			continue
+		var old: Node = _resolve_hunt_target()
+		if old and old != picked and is_instance_valid(old) and old.has_meta("active_hunt_prey"):
+			old.remove_meta("active_hunt_prey")
+		_clear_drive_marks()
+		hunt_intent["drive_sprung"] = true
+		hunt_intent["target"] = picked
+		hunt_intent["target_type"] = "deer"
+		hunt_intent["hit"] = false
+		hunt_intent["hp_seen"] = _prey_hp(picked)
+		hunt_intent["had_contact"] = true
+		hunt_intent["contact_idle"] = 0.0
+		picked.set_meta("active_hunt_prey", clan_name)
+		if territory:
+			territory.set_meta("hunt_intent", hunt_intent.duplicate())
+		_hunt_data("hunt_drive_spring", {"waiter": _npc_label(w), "prey": _npc_label(picked), "dist": snapped(best, 1.0)})
+		trigger_hunt_party_attack(picked)
+		return true
+	return false
+
+
+func _nearest_deer_in_party_spear(except_body: Node) -> Node:
+	var reach: float = ThrowHitResolverScript.SPEAR_RANGE_PX
+	var best: Node = null
+	var best_d: float = reach + 1.0
+	for h in _living_hunt_members():
+		for body in _prey_near(h.global_position, reach):
+			if body == except_body:
+				continue
+			if str(body.get("npc_type")) != "deer":
+				continue
+			if body.has_method("is_dead") and body.is_dead():
+				continue
+			var dist: float = h.global_position.distance_to(body.global_position)
+			if dist < best_d:
+				best = body
+				best_d = dist
+	return best
+
+
+func _take_second_deer(dead: Node) -> bool:
+	if not HuntStyleScript.allow_extra_deer(bool(hunt_intent.get("second_deer", false)), bool(hunt_intent.get("extra_checked", false))):
+		return false
+	hunt_intent["extra_checked"] = true
+	if dead == null or str(dead.get("npc_type")) != "deer":
+		return false
+	var nxt: Node = _nearest_deer_in_party_spear(dead)
+	if nxt == null:
+		return false
+	hunt_intent["butcher_first"] = dead.get_instance_id()
+	if dead.has_meta("active_hunt_prey"):
+		dead.remove_meta("active_hunt_prey")
+	hunt_intent["target"] = nxt
+	hunt_intent["target_type"] = "deer"
+	hunt_intent["second_deer"] = true
+	hunt_intent["hit"] = false
+	hunt_intent["hp_seen"] = _prey_hp(nxt)
+	hunt_intent["had_contact"] = true
+	hunt_intent["contact_idle"] = 0.0
+	nxt.set_meta("active_hunt_prey", clan_name)
+	hunt_intent["volley_open"] = true
+	hunt_intent["stalking"] = false
+	for m in _living_hunt_members():
+		m.set_meta("hunt_volley_open", true)
+		if m.has_meta("is_stalking"):
+			m.remove_meta("is_stalking")
+		_set_hunt_crouch(m, false)
+	if territory:
+		territory.set_meta("hunt_intent", hunt_intent.duplicate())
+	_hunt_data("hunt_second_deer", {"dead": _npc_label(dead), "next": _npc_label(nxt)})
+	trigger_hunt_party_attack(nxt)
+	return true
+
+
+func _butcher_known(first: Node, second: Node) -> void:
+	var open_body: Node = null
+	var later: Node = null
+	if first and is_instance_valid(first):
+		open_body = first
+		later = second
+	elif second and is_instance_valid(second):
+		open_body = second
+	if later == null or not is_instance_valid(later) or later == open_body or _hunt_corpse_yield_total(later) <= 0:
+		later = null
+	if open_body == null:
+		_cancel_hunt("prey_gone")
+		return
+	hunt_intent["pending_butcher"] = later.get_instance_id() if later else 0
+	hunt_intent["target"] = open_body
+	if second and is_instance_valid(second) and second != open_body and second.has_method("is_dead") and not second.is_dead():
+		if second.has_meta("active_hunt_prey"):
+			second.remove_meta("active_hunt_prey")
+	_clear_drive_marks()
+	begin_hunt_corpse_loot(open_body)
+
+
+func _end_second_deer(second: Node) -> void:
+	var first: Node = _node_from_id(int(hunt_intent.get("butcher_first", 0)))
+	var queue: Node = null
+	if second and is_instance_valid(second) and second.has_method("is_dead") and second.is_dead():
+		queue = second
+	elif second and is_instance_valid(second) and second.has_meta("active_hunt_prey"):
+		second.remove_meta("active_hunt_prey")
+	_butcher_known(first, queue)
+
+
+func _promote_pending_butcher() -> bool:
+	if territory and CorpseJobs.is_site_active(territory):
+		return false
+	var id: int = int(hunt_intent.get("pending_butcher", 0))
+	if id == 0:
+		return false
+	hunt_intent["pending_butcher"] = 0
+	var body: Node = _node_from_id(id)
+	if body == null or _hunt_corpse_yield_total(body) <= 0:
+		return false
+	hunt_intent["target"] = body
+	_loot_yield_seen = _hunt_corpse_yield_total(body)
+	_loot_yield_changed_at = Time.get_ticks_msec() / 1000.0
+	open_corpse_job_site(body)
+	return true
+
+
+func _hunt_attack_started() -> bool:
+	for n in _living_hunt_members():
+		if n.has_meta("volley_prey"):
+			return true
+	return false
+
+
+func _hunt_leader_alive() -> bool:
+	if territory == null or not territory.has_meta("hunt_party_leader"):
+		return false
+	var leader: Node = territory.get_meta("hunt_party_leader") as Node
+	if leader == null or not is_instance_valid(leader):
+		return false
+	if leader.has_method("is_dead") and leader.is_dead():
+		return false
+	return true
+
+
+func _pick_hunt_leader_replacement(target: Node) -> Node:
+	var best: Node = null
+	var best_d: float = INF
+	var best_id: int = 0
+	for m in _living_hunt_members():
+		if m.has_meta("hunt_drive_quiet") and bool(m.get_meta("hunt_drive_quiet")):
+			continue
+		var dist: float = m.global_position.distance_to(target.global_position)
+		var mid: int = m.get_instance_id()
+		if best == null or dist < best_d or (is_equal_approx(dist, best_d) and mid < best_id):
+			best = m
+			best_d = dist
+			best_id = mid
+	return best
+
+
+func _release_hunt_follow(body: Node) -> void:
+	var old_herder: Variant = body.get("herder")
+	if old_herder is Node2D and is_instance_valid(old_herder) and body is Node2D and HerdManager:
+		HerdManager.unregister_follower(old_herder as Node2D, body as Node2D)
+	if body.has_method("_clear_herd"):
+		body._clear_herd("hunt_leader")
+	body.set("follow_is_ordered", false)
+	body.set("is_herded", false)
+	body.set("herder", null)
+	body.set("herd_mentality_active", false)
+
+
+func _bind_hunt_follower(leader: Node, follower: Node) -> void:
+	var old_herder: Variant = follower.get("herder")
+	if old_herder is Node2D and old_herder != leader and is_instance_valid(old_herder) and follower is Node2D and HerdManager:
+		HerdManager.unregister_follower(old_herder as Node2D, follower as Node2D)
+	follower.set("is_herded", true)
+	follower.set("herder", leader)
+	follower.set("follow_is_ordered", true)
+	follower.set("herd_mentality_active", true)
+	if follower.has_method("set_follow_mode_from_string"):
+		follower.set_follow_mode_from_string("FOLLOW")
+	PartyCommandUtils.apply_context_to_follower(leader, follower)
+	if HerdManager and leader is Node2D and follower is Node2D:
+		HerdManager.register_follower(leader as Node2D, follower as Node2D)
+	var fsm: Node = follower.get_node_or_null("FSM")
+	if fsm and fsm.has_method("change_state"):
+		fsm.evaluation_timer = 0.0
+		fsm.change_state("party")
+	npc_join_hunt(follower)
+
+
+func _appoint_hunt_leader_if_dead(target: Node) -> void:
+	if territory == null or target == null or not is_instance_valid(target):
+		return
+	if target.has_method("is_dead") and target.is_dead():
+		return
+	if _hunt_leader_alive():
+		return
+	if _hunt_attack_started():
+		return
+	var next_leader: Node = _pick_hunt_leader_replacement(target)
+	if next_leader == null:
+		return
+	var kept: Array = []
+	var seen: Dictionary = {}
+	var raw_followers: Array = territory.get_meta("hunt_party_followers", []) as Array
+	for f in raw_followers:
+		if not is_instance_valid(f) or f == next_leader:
+			continue
+		if f.has_method("is_dead") and f.is_dead():
+			continue
+		var fid: int = f.get_instance_id()
+		if seen.has(fid):
+			continue
+		kept.append(f)
+		seen[fid] = true
+	for m in _living_hunt_members():
+		if m == next_leader:
+			continue
+		var mid: int = m.get_instance_id()
+		if seen.has(mid):
+			continue
+		kept.append(m)
+		seen[mid] = true
+	territory.set_meta("hunt_party_leader", next_leader)
+	territory.set_meta("hunt_party_followers", kept)
+	_release_hunt_follow(next_leader)
+	next_leader.set_meta("hunt_resume_chase", true)
+	var lead_fsm: Node = next_leader.get_node_or_null("FSM")
+	if lead_fsm and lead_fsm.has_method("change_state"):
+		lead_fsm.evaluation_timer = 0.0
+		lead_fsm.change_state("hunt")
+	npc_join_hunt(next_leader)
+	for f in kept:
+		if f.has_meta("hunt_drive_quiet") and bool(f.get_meta("hunt_drive_quiet")):
+			continue
+		_bind_hunt_follower(next_leader, f)
+	_hunt_data("hunt_leader", {"leader": _npc_label(next_leader), "prey": _npc_label(target), "party": kept.size() + 1})
+
+
+func _prey_is_fleeing(body: Node) -> bool:
+	if body == null or not is_instance_valid(body):
+		return false
+	var fsm: Node = body.get_node_or_null("FSM")
+	if fsm == null:
+		return false
+	return str(fsm.get("current_state_name")) == "flee_prey"
+
+
+func _nearest_hunter_dist(body: Node) -> float:
+	if body == null or not (body is Node2D):
+		return -1.0
+	var best: float = INF
+	for h in _living_hunt_members():
+		if not (h is Node2D):
+			continue
+		best = minf(best, (h as Node2D).global_position.distance_to((body as Node2D).global_position))
+	if best == INF:
+		return -1.0
+	return best
+
+
+## A hunt throw can start from anywhere inside spear range, not only the outer aim ring.
+## A party that formed closer than that ring still throws. They do not step back out.
+func _thrower_in_band(body: Node) -> bool:
+	if body == null or not (body is Node2D):
+		return false
+	var reach: float = ThrowHitResolverScript.SPEAR_RANGE_PX
+	for h in _living_hunt_members():
+		if not (h is Node2D) or not _hunter_can_throw(h):
+			continue
+		var dist: float = (h as Node2D).global_position.distance_to((body as Node2D).global_position)
+		if dist <= reach:
+			return true
+	return false
+
+
+func _hunt_has_loosed() -> bool:
+	for m in _living_hunt_members():
+		if bool(m.get_meta("hunt_loosed", false)):
+			return true
+	return false
+
+
+func _near_hunt_leader(npc: Node) -> bool:
+	if territory == null or not territory.has_meta("hunt_party_leader"):
+		return true
+	var leader: Node = territory.get_meta("hunt_party_leader") as Node
+	if leader == null or npc == leader:
+		return true
+	if not (npc is Node2D) or not (leader is Node2D):
+		return true
+	return (npc as Node2D).global_position.distance_to((leader as Node2D).global_position) <= 220.0
+
+
+func _set_man_pace(npc: Node, mult: float) -> void:
+	var sa = npc.get("steering_agent")
+	if sa == null:
+		return
+	if not npc.has_meta("hunt_pre_boost_speed"):
+		var base0: float = sa.max_speed
+		if "original_max_speed" in sa:
+			base0 = float(sa.original_max_speed)
+		npc.set_meta("hunt_pre_boost_speed", base0)
+	var base: float = float(npc.get_meta("hunt_pre_boost_speed", sa.max_speed))
+	sa.max_speed = maxf(base * mult, 40.0)
+
+
+func _keep_hunt_follow() -> void:
+	if not territory or not territory.has_meta("hunt_party_leader"):
+		return
+	var leader: Node = territory.get_meta("hunt_party_leader") as Node
+	if leader == null or not is_instance_valid(leader):
+		return
+	var followers: Array = territory.get_meta("hunt_party_followers", []) as Array
+	for f in followers:
+		if not is_instance_valid(f):
+			continue
+		if f.has_method("set_follow_mode_from_string"):
+			f.set_follow_mode_from_string("FOLLOW")
+		PartyCommandUtils.apply_context_to_follower(leader, f)
+
+
+func _drop_hunt_herd(npc: Node) -> void:
+	if npc == null or not is_instance_valid(npc):
+		return
+	var tree: SceneTree = npc.get_tree()
+	if tree == null:
+		return
+	var held: Array = []
+	for n in tree.get_nodes_in_group("npcs"):
+		if is_instance_valid(n) and n.get("herder") == npc:
+			held.append(n)
+	for n in held:
+		if n.has_method("_clear_herd"):
+			n._clear_herd("hunt")
+	if "herded_count" in npc:
+		npc.set("herded_count", 0)
+
+
+func hunt_stream_centers() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if int(hunt_intent.get("state", 0)) == HuntIntentState.NONE:
+		return out
+	var prey: Node = _resolve_hunt_target()
+	if prey is Node2D and is_instance_valid(prey):
+		out.append((prey as Node2D).global_position)
+	for m in _living_hunt_members():
+		if m is Node2D and is_instance_valid(m):
+			out.append((m as Node2D).global_position)
+	var tree: SceneTree = territory.get_tree() if territory else null
+	if tree:
+		for n in tree.get_nodes_in_group("npcs"):
+			if not is_instance_valid(n) or not (n is Node2D):
+				continue
+			if bool(n.get_meta("hunt_butchering", false)) or bool(n.get_meta("hunt_joined", false)):
+				var pos: Vector2 = (n as Node2D).global_position
+				if pos not in out:
+					out.append(pos)
+	return out
+
+
+func _set_hunt_crouch(npc: Node, crouched: bool) -> void:
+	if npc == null or not is_instance_valid(npc):
+		return
+	var was: bool = bool(npc.get_meta("is_crouching", false))
+	if crouched:
+		if not was:
+			npc.set_meta("is_crouching", true)
+		return
+	if not was:
+		return
+	npc.remove_meta("is_crouching")
+	var sprite: Node = npc.get_node_or_null("Sprite")
+	if sprite == null:
+		return
+	var body: Node = sprite.get_node_or_null("BodyVisual")
+	if body and body.has_method("set_crouch_state"):
+		body.call("set_crouch_state", false)
+
+
+func _mark_volley_open(target: Node) -> void:
+	if bool(hunt_intent.get("volley_open", false)):
+		return
+	hunt_intent["volley_open"] = true
+	for m in _living_hunt_members():
+		m.set_meta("hunt_volley_open", true)
+	_hunt_data("hunt_volley", {"prey": _npc_label(target)})
+	trigger_hunt_party_attack(target)
+
+
+func _sync_stalk_and_volley(target: Node, was_hit: bool) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var prey_type: String = str(target.get("npc_type")) if target.get("npc_type") != null else ""
+	var style: String = str(hunt_intent.get("style", "stalk"))
+	var fleeing: bool = _prey_is_fleeing(target)
+	var second: bool = bool(hunt_intent.get("second_deer", false))
+	var charging: bool = second or prey_type != "deer" or style == "run" or was_hit or fleeing
+	var any_crouch: bool = false
+	var prey_pos: Vector2 = (target as Node2D).global_position if target is Node2D else Vector2.ZERO
+	for m in _living_hunt_members():
+		var man_dist: float = -1.0
+		if m is Node2D and target is Node2D:
+			man_dist = (m as Node2D).global_position.distance_to(prey_pos)
+		var crouch: bool = false
+		var dumping_bag: bool = _hunt_man_still_dumping(m)
+		if not dumping_bag and not charging and not bool(hunt_intent.get("volley_open", false)) and _near_hunt_leader(m):
+			crouch = HuntStyleScript.should_stalk(prey_type, style, man_dist, fleeing, was_hit)
+		_set_hunt_crouch(m, crouch)
+		if crouch:
+			m.set_meta("is_stalking", true)
+			any_crouch = true
+			_set_man_pace(m, HuntStyleScript.stalk_speed_mult())
+		else:
+			if m.has_meta("is_stalking"):
+				m.remove_meta("is_stalking")
+			if charging:
+				_set_man_pace(m, HUNT_CHASE_SPEED_MULT)
+			else:
+				_set_man_pace(m, 1.0)
+	hunt_intent["stalking"] = any_crouch
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if not bool(hunt_intent.get("volley_open", false)):
+		if second or prey_type != "deer" or style == "run" or was_hit or fleeing:
+			_mark_volley_open(target)
+		elif HuntStyleScript.throw_holds_for_party(bool(hunt_intent.get("party_ready", false))):
+			hunt_intent["volley_from"] = 0.0
+		elif _thrower_in_band(target):
+			if float(hunt_intent.get("volley_from", 0.0)) <= 0.0:
+				hunt_intent["volley_from"] = now
+	var volley_from: float = float(hunt_intent.get("volley_from", 0.0))
+	var party_holding: bool = HuntStyleScript.throw_holds_for_party(bool(hunt_intent.get("party_ready", false)))
+	if volley_from > 0.0 and not party_holding and HuntStyleScript.volley_due(now - volley_from):
+		_mark_volley_open(target)
+
+
+func _tick_active_hunt(target: Node, delta: float) -> void:
+	_appoint_hunt_leader_if_dead(target)
+	_keep_followers_on_follow()
+	_maybe_hunt_sample(target)
+	_note_hunt_hit(target)
+	var was_hit: bool = bool(hunt_intent.get("hit", false))
+	var second: bool = bool(hunt_intent.get("second_deer", false))
+	var in_range: bool = _hunt_party_in_spear(target)
+	if in_range:
+		hunt_intent["had_contact"] = true
+	if HuntStyleScript.second_deer_leaves(second, in_range):
+		_end_second_deer(target)
+		return
+	_drain_hit_deer(target, delta, was_hit)
+	var spear_flying: bool = ThrownProjectileScript.hunt_spear_in_flight()
+	if HuntStyleScript.clean_miss(_hunt_has_loosed(), was_hit, in_range, second, false, spear_flying):
+		_cancel_hunt("clean_miss")
+		return
+	var elapsed: float = _hunt_phase_elapsed()
+	if HuntStyleScript.active_timeout_fires(was_hit, elapsed):
+		_cancel_hunt("active_timeout")
+		return
+	_sync_stalk_and_volley(target, was_hit)
+	var idle: float = HuntStyleScript.contact_idle(_hunt_can_hurt(target), float(hunt_intent.get("contact_idle", 0.0)), delta)
+	hunt_intent["contact_idle"] = idle
+	if HuntStyleScript.contact_timeout_fires(was_hit, idle):
+		if second or int(hunt_intent.get("butcher_first", 0)) != 0:
+			_end_second_deer(target)
+		else:
+			_cancel_hunt("contact_lost")
+
+
 func _resolve_hunt_target() -> Node:
 	var raw_target = hunt_intent.get("target")
 	if raw_target == null:
@@ -5195,7 +5938,7 @@ func _resolve_hunt_target() -> Node:
 		return null
 	return raw_target as Node
 
-func _update_hunt() -> void:
+func _update_hunt(delta: float = 0.0) -> void:
 	if hunt_intent["state"] == HuntIntentState.NONE:
 		return
 	var target: Node = _resolve_hunt_target()
@@ -5210,11 +5953,10 @@ func _update_hunt() -> void:
 				hunt_intent["phase_start_time"] = Time.get_ticks_msec() / 1000.0
 				if territory:
 					territory.set_meta("hunt_intent", hunt_intent.duplicate())
-				set_hunt_party_arc_stance()
-				_apply_hunt_party_chase_boost(true)
+				_keep_hunt_follow()
 			else:
 				var elapsed: float = (Time.get_ticks_msec() / 1000.0) - float(hunt_intent["start_time"])
-				if elapsed > 30.0:
+				if HuntStyleScript.recruit_timeout_fires(elapsed):
 					_cancel_hunt("recruitment_timeout")
 		HuntIntentState.ACTIVE:
 			if not target or not is_instance_valid(target):
@@ -5232,13 +5974,16 @@ func _update_hunt() -> void:
 				if territory:
 					territory.set_meta("hunt_intent", hunt_intent.duplicate())
 			elif target.has_method("is_dead") and target.is_dead():
-				begin_hunt_corpse_loot(target)
+				if bool(hunt_intent.get("second_deer", false)):
+					_butcher_known(_node_from_id(int(hunt_intent.get("butcher_first", 0))), target)
+				elif not _take_second_deer(target):
+					_butcher_known(target, null)
 			else:
-				var active_elapsed: float = (Time.get_ticks_msec() / 1000.0) - float(hunt_intent["phase_start_time"])
-				if active_elapsed > 120.0:
-					_cancel_hunt("active_timeout")
+				_tick_active_hunt(target, delta)
 		HuntIntentState.LOOTING:
-			if _loot_progress_stalled():
+			if _promote_pending_butcher():
+				pass
+			elif _loot_progress_stalled():
 				_complete_hunt("loot_stalled", true)
 			elif territory and not CorpseJobs.is_site_active(territory):
 				_complete_hunt("loot_complete")
@@ -5255,8 +6000,24 @@ func _update_hunt() -> void:
 				_keep_butchers_on_corpse()
 		HuntIntentState.RETREATING:
 			var ret_elapsed: float = (Time.get_ticks_msec() / 1000.0) - float(hunt_intent["phase_start_time"])
-			if ret_elapsed > 35.0:
+			if retreat_complete(ret_elapsed, _retreat_complete_sec()):
 				_complete_hunt("retreat_complete")
+
+static func retreat_complete(elapsed: float, limit: float) -> bool:
+	return elapsed > limit
+
+
+func _retreat_complete_sec() -> float:
+	if NPCConfig:
+		return maxf(float(NPCConfig.hunt_retreat_complete_sec), 0.0)
+	return 35.0
+
+
+func _loot_stall_sec() -> float:
+	if NPCConfig:
+		return maxf(float(NPCConfig.hunt_loot_stall_sec), 0.0)
+	return 45.0
+
 
 static func loot_yield_stalled(yield_now: int, yield_seen: int, changed_at: float, now_sec: float, stall_sec: float) -> bool:
 	if yield_now <= 0 or yield_now != yield_seen or changed_at <= 0.0:
@@ -5280,7 +6041,7 @@ func _loot_progress_stalled() -> bool:
 		_loot_yield_seen = yield_now
 		_loot_yield_changed_at = now
 		return false
-	return loot_yield_stalled(yield_now, _loot_yield_seen, _loot_yield_changed_at, now, LOOT_STALL_SEC)
+	return loot_yield_stalled(yield_now, _loot_yield_seen, _loot_yield_changed_at, now, _loot_stall_sec())
 
 
 func _keep_butchers_on_corpse() -> void:
@@ -5296,9 +6057,15 @@ func _keep_butchers_on_corpse() -> void:
 			continue
 		if n.has_method("is_dead") and n.is_dead():
 			continue
-		if n.get("is_herded") == true and n.get("follow_is_ordered") != true and n.has_method("_clear_herd"):
+		if bool(n.get_meta("hunt_joined", false)) and n.get("follow_is_ordered") == true and n.has_method("_clear_herd"):
+			n._clear_herd("hunt_loot")
+		elif n.get("is_herded") == true and n.get("follow_is_ordered") != true and n.has_method("_clear_herd"):
 			n._clear_herd("hunt_loot")
 		var runner = n.get("task_runner")
+		if bool(n.get_meta("hunt_joined", false)) and not _living_person_holds(n):
+			if runner and runner.has_method("has_job") and runner.has_job() and not _job_is_butcher(runner):
+				if runner.has_method("cancel_current_job"):
+					runner.cancel_current_job("hunt_body")
 		if runner and runner.has_method("has_job") and runner.has_job():
 			continue
 		if not CorpseJobs.worker_can_pull(n, territory):
@@ -5307,6 +6074,132 @@ func _keep_butchers_on_corpse() -> void:
 		if fsm and fsm.has_method("change_state") and str(fsm.get("current_state_name")) != "gather":
 			fsm.evaluation_timer = 0.0
 			fsm.change_state("gather", true)
+
+
+func _job_is_butcher(runner) -> bool:
+	if runner == null:
+		return false
+	var job = runner.get("current_job")
+	if job == null:
+		return false
+	var scr = job.get_script()
+	if scr == null:
+		return false
+	return str(scr.resource_path).ends_with("butcher_corpse_job.gd")
+
+
+func _living_person_holds(n: Node) -> bool:
+	if n == null or not is_instance_valid(n):
+		return false
+	var defend = n.get("defend_target")
+	if defend != null and is_instance_valid(defend):
+		return true
+	var ct = n.get("combat_target")
+	if ct == null or not is_instance_valid(ct):
+		return false
+	if ct.has_method("is_dead") and bool(ct.is_dead()):
+		return false
+	if ct.is_in_group("player"):
+		return true
+	var kind: String = str(ct.get("npc_type")) if ct.get("npc_type") != null else ""
+	return kind == "caveman" or kind == "clansman" or kind == "woman"
+
+
+func _npc_label(body: Node) -> String:
+	if body == null or not is_instance_valid(body):
+		return ""
+	if body.get("npc_name") != null and str(body.get("npc_name")) != "":
+		return str(body.get("npc_name"))
+	return str(body.name)
+
+
+func _hunt_data(evt: String, extra: Dictionary = {}) -> void:
+	var row: Dictionary = {"evt": evt, "clan": clan_name, "style": str(hunt_intent.get("style", ""))}
+	for k in extra:
+		row[k] = extra[k]
+	print("HUNT_DATA %s" % JSON.stringify(row))
+	if territory == null or not is_instance_valid(territory):
+		return
+	var tree: SceneTree = territory.get_tree()
+	if tree == null:
+		return
+	var pi: Node = tree.root.get_node_or_null("PlaytestInstrumentor")
+	if pi and pi.is_enabled() and pi.has_method("log_event"):
+		pi.log_event(evt, row)
+
+
+func _hunt_plan_row(prey: Node) -> Dictionary:
+	var men: Array = []
+	for n in _living_hunt_members():
+		var fsm: Node = n.get_node_or_null("FSM")
+		var state_name := ""
+		if fsm and fsm.get("current_state_name") != null:
+			state_name = str(fsm.current_state_name)
+		men.append({
+			"name": _npc_label(n),
+			"bravery": snapped(WeaponUseScript.bravery_of(n), 0.01),
+			"spears": WeaponUseScript.item_count(n, int(ResourceData.ResourceType.SPEAR)),
+			"stones": WeaponUseScript.item_count(n, int(ResourceData.ResourceType.STONE)),
+			"steps_in": WeaponUseScript.will_step_in(n, prey) if prey != null else false,
+			"state": state_name,
+		})
+	var dist := 0.0
+	if prey != null and is_instance_valid(prey) and territory != null:
+		dist = territory.global_position.distance_to(prey.global_position)
+	return {
+		"prey": _npc_label(prey),
+		"prey_type": str(hunt_intent.get("target_type", "")),
+		"wounded": _prey_wounded(prey),
+		"deer_together": _deer_together(prey),
+		"far_arc": bool(hunt_intent.get("use_stalk_approach", false)),
+		"dist_from_flag": snapped(dist, 1.0),
+		"hp": _prey_hp(prey),
+		"party": men,
+	}
+
+
+func _maybe_hunt_sample(target: Node) -> void:
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if now < _hunt_sample_at:
+		return
+	_hunt_sample_at = now + 2.0
+	var men: Array = []
+	for n in _living_hunt_members():
+		var dist := -1.0
+		if target != null and is_instance_valid(target) and n is Node2D and target is Node2D:
+			dist = (n as Node2D).global_position.distance_to((target as Node2D).global_position)
+		var fsm: Node = n.get_node_or_null("FSM")
+		var state_name := ""
+		if fsm and fsm.get("current_state_name") != null:
+			state_name = str(fsm.current_state_name)
+		men.append({
+			"name": _npc_label(n),
+			"dist": snapped(dist, 1.0),
+			"quiet": bool(n.get_meta("hunt_drive_quiet", false)) if n.has_meta("hunt_drive_quiet") else false,
+			"stalking": bool(n.get_meta("is_stalking", false)),
+			"crouch": bool(n.get_meta("is_crouching", false)),
+			"state": state_name,
+			"aiming": n.has_meta("spear_aim_since"),
+		})
+	var stam := -1.0
+	if target != null and is_instance_valid(target):
+		var stats: Node = target.get_node_or_null("Stats")
+		if stats != null and stats.get("stamina") != null:
+			stam = float(stats.stamina)
+	_hunt_data("hunt_sample", {
+		"prey": _npc_label(target),
+		"hp": _prey_hp(target),
+		"stamina": snapped(stam, 0.1),
+		"tired": bool(target.get_meta("hunt_tired", false)) if target != null and target.has_meta("hunt_tired") else false,
+		"hit": bool(hunt_intent.get("hit", false)),
+		"contact": bool(hunt_intent.get("had_contact", false)),
+		"second": bool(hunt_intent.get("second_deer", false)),
+		"sprung": bool(hunt_intent.get("drive_sprung", false)),
+		"stalking": bool(hunt_intent.get("stalking", false)),
+		"volley": bool(hunt_intent.get("volley_open", false)),
+		"idle": snapped(float(hunt_intent.get("contact_idle", 0.0)), 0.1),
+		"men": men,
+	})
 
 
 func _log_hunt_phase_change(old_phase: String, new_phase: String) -> void:
@@ -5336,6 +6229,7 @@ func _count_active_hunters() -> int:
 func _complete_hunt(reason: String, keep_corpse_site: bool = false) -> void:
 	var dur: float = (Time.get_ticks_msec() / 1000.0) - float(hunt_intent["start_time"])
 	print("🎯 ClanBrain %s: Hunt completed (%s) after %.1fs" % [clan_name, reason, dur])
+	_hunt_data("hunt_end", {"reason": reason, "result": "completed", "duration_sec": snapped(dur, 0.1)})
 	var tree = territory.get_tree() if territory and is_instance_valid(territory) else null
 	if tree:
 		var pi = tree.root.get_node_or_null("PlaytestInstrumentor")
@@ -5347,6 +6241,7 @@ func _cancel_hunt(reason: String) -> void:
 	if hunt_intent["state"] == HuntIntentState.NONE:
 		return
 	print("🎯 ClanBrain %s: Hunt cancelled (%s)" % [clan_name, reason])
+	_hunt_data("hunt_end", {"reason": reason, "result": "cancelled"})
 	var tree = territory.get_tree() if territory else null
 	if tree:
 		var pi = tree.root.get_node_or_null("PlaytestInstrumentor")
@@ -5374,9 +6269,32 @@ func _reset_hunt_state(reason: String, _from_complete: bool, keep_corpse_site: b
 	hunt_intent["rally_point"] = Vector2.ZERO
 	hunt_intent["hunter_quota"] = 0
 	hunt_intent["phase_start_time"] = 0.0
+	if prey and is_instance_valid(prey) and prey.has_meta("hunt_tired"):
+		prey.remove_meta("hunt_tired")
+	_hunt_sample_at = 0.0
+	_hunt_tired_logged = false
 	hunt_intent["use_stalk_approach"] = false
 	hunt_intent["need_pressure"] = 0.0
 	hunt_intent["target_type"] = ""
+	hunt_intent["style"] = ""
+	hunt_intent["hit"] = false
+	hunt_intent["hp_seen"] = -1
+	hunt_intent["had_contact"] = false
+	hunt_intent["contact_idle"] = 0.0
+	hunt_intent["second_deer"] = false
+	hunt_intent["extra_checked"] = false
+	hunt_intent["butcher_first"] = 0
+	hunt_intent["pending_butcher"] = 0
+	hunt_intent["drive_sprung"] = false
+	hunt_intent["drive_placed"] = false
+	hunt_intent["stalking"] = false
+	hunt_intent["volley_open"] = false
+	hunt_intent["volley_from"] = 0.0
+	hunt_intent["party_ready"] = false
+	hunt_intent["party_form_from"] = 0.0
+	hunt_intent["dump_released"] = false
+	hunt_intent["party_dump_from"] = 0.0
+	_clear_drive_marks()
 	_hunt_prey_lost_logged = false
 	_loot_yield_seen = -1
 	_loot_yield_changed_at = 0.0
@@ -5390,6 +6308,180 @@ func _reset_hunt_state(reason: String, _from_complete: bool, keep_corpse_site: b
 func is_hunting() -> bool:
 	return hunt_intent["state"] != HuntIntentState.NONE
 
+
+func is_hunt_party_leader(npc: Node) -> bool:
+	if npc == null or territory == null or not territory.has_meta("hunt_party_leader"):
+		return false
+	var leader: Node = territory.get_meta("hunt_party_leader") as Node
+	return leader != null and is_instance_valid(leader) and leader == npc
+
+
+func leader_dumps_before_hunt(npc: Node) -> bool:
+	return _hunt_man_still_dumping(npc)
+
+
+func _hunt_man_has_cargo(npc: Node) -> bool:
+	if npc == null or not is_instance_valid(npc):
+		return false
+	var inv: Variant = npc.get("inventory")
+	if inv == null or not ("slots" in inv):
+		return false
+	var n: int = int(inv.slot_count) if "slot_count" in inv else 0
+	for i in n:
+		var slot: Variant = inv.slots[i]
+		if slot == null or not slot is Dictionary:
+			continue
+		var item_type: Variant = slot.get("type")
+		var item_count: int = int(slot.get("count", 0))
+		if item_type == null or item_count <= 0:
+			continue
+		if HuntStyleScript.bag_holds_for_hunt(int(item_type)):
+			return true
+	return false
+
+
+func _hunt_man_still_dumping(npc: Node) -> bool:
+	if bool(hunt_intent.get("dump_released", false)) or not _party_still_gathering():
+		return false
+	if npc == null or not is_instance_valid(npc):
+		return false
+	var fsm: Node = npc.get_node_or_null("FSM")
+	if fsm != null and str(fsm.get("current_state_name")) == "flee_combat":
+		return false
+	return _hunt_man_has_cargo(npc)
+
+
+## True while a stalk is still waiting for what they are carrying to go into the land claim's building inventory.
+func _hunt_dump_waiting(leader: Node) -> bool:
+	if bool(hunt_intent.get("dump_released", false)):
+		return false
+	if not _party_still_gathering():
+		hunt_intent["dump_released"] = true
+		return false
+	var any_cargo: bool = _hunt_man_still_dumping(leader)
+	if leader != null and leader.has_method("dump_hunt_cargo"):
+		leader.call("dump_hunt_cargo")
+	var followers: Array = territory.get_meta("hunt_party_followers", []) as Array
+	for f in followers:
+		if not is_instance_valid(f) or f == leader:
+			continue
+		if _hunt_man_still_dumping(f):
+			any_cargo = true
+		if f.has_method("dump_hunt_cargo"):
+			f.call("dump_hunt_cargo")
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if not any_cargo:
+		var waited_empty: float = 0.0
+		if float(hunt_intent.get("party_dump_from", 0.0)) > 0.0:
+			waited_empty = now - float(hunt_intent.get("party_dump_from"))
+		hunt_intent["dump_released"] = true
+		_hunt_data("hunt_party_dump", {"wait_sec": snapped(waited_empty, 0.1), "reason": "empty"})
+		return false
+	if float(hunt_intent.get("party_dump_from", 0.0)) <= 0.0:
+		hunt_intent["party_dump_from"] = now
+	var waited: float = now - float(hunt_intent.get("party_dump_from"))
+	if waited >= HuntStyleScript.party_dump_sec():
+		hunt_intent["dump_released"] = true
+		_hunt_data("hunt_party_dump", {"wait_sec": snapped(waited, 0.1), "reason": "clock"})
+		return false
+	return true
+
+
+func _keep_followers_on_follow() -> void:
+	if bool(hunt_intent.get("volley_open", false)):
+		return
+	if territory == null or not territory.has_meta("hunt_party_leader"):
+		return
+	var leader: Node = territory.get_meta("hunt_party_leader") as Node
+	if leader == null or not is_instance_valid(leader) or not (leader is Node2D):
+		return
+	var waiting_dump: bool = _hunt_dump_waiting(leader)
+	var prey: Node = _resolve_hunt_target()
+	var prey_pos: Vector2 = (leader as Node2D).global_position
+	if prey is Node2D and is_instance_valid(prey):
+		prey_pos = (prey as Node2D).global_position
+	var followers: Array = territory.get_meta("hunt_party_followers", []) as Array
+	var count: int = followers.size()
+	var index: int = 0
+	var men_in: int = 0
+	var men_out: int = 0
+	for f in followers:
+		var side_px: float = 0.0
+		if count > 1:
+			side_px = lerpf(-28.0, 28.0, float(index) / float(count - 1))
+		index += 1
+		if not is_instance_valid(f) or f == leader:
+			continue
+		var fsm: Node = f.get_node_or_null("FSM")
+		if fsm == null:
+			continue
+		var st: String = str(fsm.get("current_state_name"))
+		if st == "flee_combat":
+			continue
+		f.set("is_herded", true)
+		f.set("herder", leader)
+		f.set("follow_is_ordered", true)
+		f.set("herd_mentality_active", true)
+		if f.has_method("set_follow_mode_from_string"):
+			f.set_follow_mode_from_string("FOLLOW")
+		PartyCommandUtils.apply_context_to_follower(leader, f)
+		if HerdManager and f is Node2D:
+			HerdManager.register_follower(leader as Node2D, f as Node2D)
+		if f.has_method("_silent_clear_combat_slots"):
+			f.call("_silent_clear_combat_slots")
+		if st != "party":
+			fsm.evaluation_timer = 0.0
+			if fsm.has_method("change_state"):
+				fsm.change_state("party", true)
+		if waiting_dump and _hunt_man_still_dumping(f):
+			var sa_dump = f.get("steering_agent")
+			if sa_dump and sa_dump.has_method("retarget_seek"):
+				sa_dump.call("retarget_seek", (territory as Node2D).global_position)
+			continue
+		var spot: Vector2 = HuntStyleScript.behind_leader((leader as Node2D).global_position, prey_pos, side_px)
+		var sa = f.get("steering_agent")
+		if sa and sa.has_method("retarget_seek"):
+			sa.call("retarget_seek", spot)
+		if f is Node2D and (f as Node2D).global_position.distance_to(spot) > HuntStyleScript.party_slot_px():
+			men_out += 1
+		else:
+			men_in += 1
+	if waiting_dump:
+		return
+	_mark_party_ready(men_in > 0 and men_out == 0)
+
+func _mark_party_ready(spots_filled: bool) -> void:
+	if bool(hunt_intent.get("party_ready", false)):
+		return
+	if not _party_still_gathering():
+		hunt_intent["party_ready"] = true
+		return
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if float(hunt_intent.get("party_form_from", 0.0)) <= 0.0:
+		hunt_intent["party_form_from"] = now
+	var waited: float = now - float(hunt_intent.get("party_form_from"))
+	var by_clock: bool = waited >= HuntStyleScript.party_form_sec()
+	if not spots_filled and not by_clock:
+		return
+	hunt_intent["party_ready"] = true
+	_hunt_data("hunt_party_ready", {
+		"wait_sec": snapped(waited, 0.1),
+		"reason": "clock" if by_clock and not spots_filled else "spots",
+	})
+
+
+func _party_still_gathering() -> bool:
+	if bool(hunt_intent.get("volley_open", false)) or bool(hunt_intent.get("hit", false)):
+		return false
+	if str(hunt_intent.get("style", "stalk")) == "run":
+		return false
+	var prey: Node = _resolve_hunt_target()
+	var kind: String = str(hunt_intent.get("target_type", ""))
+	if prey != null and is_instance_valid(prey) and prey.get("npc_type") != null:
+		kind = str(prey.get("npc_type"))
+	return kind == "deer"
+
+
 func get_hunt_intent() -> Dictionary:
 	return hunt_intent
 
@@ -5398,6 +6490,18 @@ func get_hunt_rally_point() -> Vector2:
 
 func is_hunt_looting() -> bool:
 	return int(hunt_intent.get("state", 0)) == HuntIntentState.LOOTING
+
+
+## The deer they are still fighting. Null once the body is the job, or the hunt is over.
+func hunt_live_prey() -> Node:
+	if int(hunt_intent.get("state", 0)) != HuntIntentState.ACTIVE:
+		return null
+	var prey: Node = _resolve_hunt_target()
+	if prey == null or not is_instance_valid(prey):
+		return null
+	if prey.has_method("is_dead") and bool(prey.is_dead()):
+		return null
+	return prey
 
 
 func should_npc_hunt(npc: Node) -> bool:
@@ -5425,11 +6529,25 @@ func npc_join_hunt(npc: Node) -> void:
 	if not npc or not is_instance_valid(npc):
 		return
 	npc.set_meta("hunt_joined", true)
+	_drop_hunt_herd(npc)
+	if bool(hunt_intent.get("volley_open", false)):
+		npc.set_meta("hunt_volley_open", true)
+	if bool(hunt_intent.get("stalking", false)):
+		npc.set_meta("is_stalking", true)
+		if not bool(hunt_intent.get("volley_open", false)):
+			npc.set_meta("is_crouching", true)
 
 func npc_leave_hunt(npc: Node) -> void:
 	if not npc or not is_instance_valid(npc):
 		return
 	npc.remove_meta("hunt_joined")
+	if npc.has_meta("hunt_volley_open"):
+		npc.remove_meta("hunt_volley_open")
+	if npc.has_meta("is_stalking"):
+		npc.remove_meta("is_stalking")
+	if npc.has_meta("hunt_loosed"):
+		npc.remove_meta("hunt_loosed")
+	_set_hunt_crouch(npc, false)
 	if npc.has_meta("hunt_after_combat"):
 		npc.remove_meta("hunt_after_combat")
 
@@ -5456,6 +6574,7 @@ func _form_hunt_party(max_hunters: int) -> void:
 	var leader: Node = roles.get("leader")
 	var followers: Array = roles.get("followers", [])
 	if leader == null or not is_instance_valid(leader) or followers.is_empty():
+		_hunt_data("hunt_party_failed", {"quota": max_hunters, "candidates": candidates.size()})
 		return
 	territory.set_meta("hunt_party_leader", leader)
 	territory.set_meta("hunt_party_followers", followers.duplicate())
@@ -5490,7 +6609,7 @@ func _form_hunt_party(max_hunters: int) -> void:
 	var tree = territory.get_tree() if territory else null
 	if tree:
 		_notify_party_instrument(true, leader, followers, "hunt_start")
-	_apply_hunt_party_chase_boost(true)
+	_hunt_data("hunt_plan", _hunt_plan_row(prey))
 
 
 func _collect_hunt_party_members() -> Array:
@@ -5543,24 +6662,6 @@ func _apply_hunt_party_chase_boost(enabled: bool) -> void:
 		elif m.has_meta("hunt_pre_boost_speed"):
 			sa.max_speed = float(m.get_meta("hunt_pre_boost_speed"))
 			m.remove_meta("hunt_pre_boost_speed")
-
-func set_hunt_party_arc_stance() -> void:
-	if not territory or not territory.has_meta("hunt_party_leader"):
-		return
-	var leader: Node = territory.get_meta("hunt_party_leader") as Node
-	if not leader or not is_instance_valid(leader):
-		return
-	var followers: Array = territory.get_meta("hunt_party_followers", []) as Array
-	for f in followers:
-		if not is_instance_valid(f):
-			continue
-		PartyCommandUtils.set_follower_mode_string(f, "ARC")
-		PartyCommandUtils.apply_context_to_follower(leader, f)
-	var phi_arc: Node = null
-	if territory and territory.get_tree():
-		phi_arc = territory.get_tree().root.get_node_or_null("PartyHuntInstrument")
-	if phi_arc and phi_arc.has_method("note_hunt_arc"):
-		phi_arc.note_hunt_arc(clan_name, leader, followers.size())
 
 func is_hunt_party_encircled(prey: Node) -> bool:
 	if not prey or not is_instance_valid(prey) or not territory:
@@ -5691,7 +6792,6 @@ func _soft_disband_hunt_party_for_loot() -> void:
 			m.remove_meta("hunt_after_combat")
 		if m.has_method("equip_work_weapon_club"):
 			m.equip_work_weapon_club()
-		npc_leave_hunt(m)
 		if not m.has_meta("hunt_loot_meat"):
 			m.set_meta("hunt_loot_meat", 0)
 		if not m.has_meta("hunt_loot_hide"):
@@ -5728,6 +6828,12 @@ func _soft_disband_hunt_party_for_loot() -> void:
 		territory.remove_meta("hunt_party_leader")
 		territory.remove_meta("hunt_party_followers")
 	for m in all_members:
+		if not is_instance_valid(m) or _living_person_holds(m):
+			continue
+		var runner_m = m.get("task_runner")
+		if runner_m and runner_m.has_method("has_job") and runner_m.has_job() and not _job_is_butcher(runner_m):
+			if runner_m.has_method("cancel_current_job"):
+				runner_m.cancel_current_job("hunt_body")
 		var fsm = m.get_node_or_null("FSM")
 		if fsm and fsm.has_method("change_state"):
 			fsm.evaluation_timer = 0.0
@@ -5811,6 +6917,7 @@ func _release_hunt_fighter(member: Node, party_leader: Node) -> void:
 		member.remove_meta("hunt_after_combat")
 	if member.has_meta("is_stalking"):
 		member.remove_meta("is_stalking")
+	_set_hunt_crouch(member, false)
 	if member.has_meta("chunk_sticky"):
 		member.remove_meta("chunk_sticky")
 	CorpseJobs.clear_worker_meta(member)

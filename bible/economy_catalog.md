@@ -137,7 +137,7 @@ Two jobs (tag or flag): **liquid** vs **items**.
 | **Satchel** | Worn extra slots (not a crate) | **Tailor T2** (sheet + cordage). Rename: not “backpack.” |
 | **Travois** | Biggest **item** hauler. **No liquids.** Move camp, raid loot | **Hands:** leather + wood |
 
-Dairy / Shaman / Hearth still need **small liquid empties** or they produce nothing.
+Shaman and Hearth still need **small liquid empties** or they produce nothing. **Animal pen milk does not.** Milk is loose Food.
 
 Hearth’s cook-pot is **part of the building**, not an inventory amphora.
 
@@ -145,7 +145,7 @@ Hearth’s cook-pot is **part of the building**, not an inventory amphora.
 
 ### 3.7 Potion
 
-Shaman-made drinks / doses. Many kinds. Always stored in a **small Container**. Empty bottle required to brew (same rule as milk).
+Shaman-made drinks / doses. Many kinds. Always stored in a **small Container**. Empty bottle required to brew (same rule as stew).
 
 **Tiers:** T1 Shaman Hut does **not** make potions (no bottles required yet). **T2** = potions. **T3** = stronger potions + body paints (paint items may be Dye/Paint-tagged Resource or Medicine — recipes later).
 
@@ -258,24 +258,22 @@ Calories (`balance_config.gd`, subject to retune): bugs 25 · mushroom 30 · ber
 
 Wheat **plant** in the world → inventory **grain** (Food). Wheat is not a carried item.
 
-Milk is **Food**. Carrying / storing lots uses **small containers** (see dairy).
+Milk is **Food**. The Animal pen makes it loose. No bottle. Carrying a lot of it is just stack size.
 
 Early-game story ([earlygame_vision.md](earlygame_vision.md)): forage · meat · grain/bread. Extra foods sit under those three.
 
 ---
 
-## 7. Container loops (dairy, shaman, hearth)
+## 7. Container loops (shaman, hearth)
 
-**Rule:** Production that yields a liquid **serving** needs an empty **small** container in that building’s inventory.
+**Rule:** Stew and potions need an empty **small** container in that building’s inventory. **Milk does not.**
 
 1. Women haul **empties** from the claim into the building (they **stack**).  
-2. One fill: 1 empty → 1 filled (milk / potion / stew). Filled stacks.  
+2. One fill: 1 empty → 1 filled (potion / stew). Filled stacks.  
 3. Women haul **filled** back to the claim.  
-4. Cheese hut / Butter hut / drinking / emptying a potion: **returns the empty**. Women may haul empties back to dairy / shaman / hearth.
+4. Drinking / emptying a potion: **returns the empty**. Women may haul empties back to shaman / hearth.
 
-**No empty → no product.** No “loose milk” pile.
-
-**Dairy:** **small containers only** (not large pots).
+**No empty → no stew or potion.** Milk from the Animal pen is a loose Food stack.
 
 **Hearth:** women bring **small empties + food + wood**. Out: **bowls of stew** (filled small containers). The big pot is scenery / part of the building.
 
@@ -290,7 +288,7 @@ Animal butcher → Hide (Resource, gatherable)
             → Tailor: Sheet + cordage → Cloak / Tunic / Robe
 
 Plant fiber (Resource) → Weaver → plant Sheet → Tailor
-Wool (Resource, Farm) → Weaver → wool Sheet → Tailor
+Wool (Resource, Animal pen) → Weaver → wool Sheet → Tailor
 Sinew → Cordage thread (no sheet)
 Hide + cordage → small Container (water bladder) — optional path
 ```
@@ -499,17 +497,20 @@ Costs in **code today** are test numbers (1 wood + 1 stone). **Do not treat thos
 
 ### 11.10 Animal pen
 
-- **One building** — not a separate Farm and Dairy. Same idea as the cultivation hut.  
-- **Slots:** T1 = 4 animals / 1 woman · T2 = 8 / 2 · T3 = 12 / 3 (4 animals per woman).  
-- Any mix. Sprites in the fence = who’s in the slots.  
-- Outputs follow who’s inside: sheep → wool; goats (and later other milk animals) → milk. 4 sheep = wool only. 2+2 = wool **and** milk.  
-- Milk still needs **small empties** in the building. Wool does not.  
-- Input: `feed`. No feed too long → animals weaken then die.  
-- Cheese / Butter stay **other** buildings.
+**Locked.** One building, not a separate Farm and Dairy. Tiers grow this pen. They do not mean “build another hut.”
+
+- **Slots:** T1 = 4 animals / 1 woman · T2 = 8 / 2 · T3 = 12 / 3 (4 animals per woman). Upgrade opens the extra animal slots and woman slots. Same staffing idea as other stations: T1 is one woman.  
+- Any mix of sheep and goats. Sprites in the fence = who’s in the slots.  
+- **One woman starts production.** Empty extra woman slots do not stop the pen. No woman working means no wool and no milk.  
+- **One work timer.** Each finish adds wool for the sheep inside and milk for the goats inside. No sheep means no wool that cycle. No goats means no milk. Both at once if both are inside.  
+- **Tier changes speed and yield.** T1 is the base timer and **1 wool per sheep** and **1 milk per goat**. T2 is faster and yields more per animal. T3 is faster again and yields more again. Extra women do not add a second speed bonus. Exact seconds and yield numbers stay untuned, same as other craft times.  
+- **Feed is the only cost.** No fiber spent per craft. No empty pot for milk. Milk is loose Food. No feed for too long → animals weaken, then die.  
+- Cheese / Butter stay **other** buildings and take that loose milk.  
+- **Raids:** sheep and goats in the pen are not herded out while the building stands. Raiders destroy that pen. When it falls, the animals are on the claim and can be herded. An empty pen is not a target.
 
 ### 11.11 Cheese hut / Butter hut
 
-- **Two buildings.** Milk-in-container in → cheese **or** butter out + **empty back**.  
+- **Two buildings.** Loose milk in → cheese **or** butter out. No bottle returned, because milk was never bottled.  
 - Women loop applies.
 
 ### 11.12b Cultivation hut
@@ -543,7 +544,7 @@ Costs in **code today** are test numbers (1 wood + 1 stone). **Do not treat thos
 ### 11.16 Shaman hut
 
 - **T1:** Medicine only. 1 `dye` food (berries) or herb → 1 poultice. No bottle.  
-- **T2:** Potions — **small empties** required (same as dairy). Empty returns when drunk / emptied.  
+- **T2:** Potions — **small empties** required (same as stew). Empty returns when drunk / emptied.  
 - **T3:** Stronger potions + body paints.  
 - Women walk here like other stations.
 
@@ -563,6 +564,7 @@ Code oven recipe says `requires_woman`; play often uses a fire toggle. **This ca
 | Cordage | 3 fiber | 1.5s |
 | Campfire | 2 wood + 2 stone | 2s |
 | Travois | leather + wood (replaces old 2 wood + 2 cordage) | item Container, no liquids |
+| Spear | 1 wood, and an Oldowan in the bag or hotbar | Oldowan is kept. Wood is used up. |
 
 **Hands T1 (Oldowan stays first):**
 
@@ -607,7 +609,7 @@ When we fill the island list: prefer **skins + tags** on current kinds first; ne
 | Living hut | Same; baby cap off |
 | Supply hut | Same; thin |
 | Shrine | Same; thin. **Not** the shaman |
-| Dairy farm + Farm | **Merge in design:** one Animal pen (mix sheep/goats). Code still has two menu items. |
+| Dairy farm + Farm | **Replaced in design** by one Animal pen (§11.10): mix, tiers 4/8/12, one timer, feed only, loose milk. Code still has two menu items. |
 | Oven | **Bread only** (was also “the” production building) |
 | Drying rack | **T1 Rack** (hide → sheet + strips). Leather over time in code is hide→leather **item**; catalog splits sheet vs strips |
 
@@ -634,9 +636,11 @@ Gatherable Resource. Pit fire → small pot. Also spent when **building** a Hear
 
 Butcher → Food raw. Campfire → cooked or smoked. May be an **ingredient** in stew/bread (new Food).
 
+**Clan sheep and goats:** herd a wild one into your land claim. Once it has joined, it stays in the claim. Click it and choose **Slaughter** (no weapon). That makes a corpse. Then butcher with an Oldowan or blade in either hand and gather, same as a deer (3 meat, 1 hide, 1 bone). You cannot slaughter off the claim, and you do not hunt wild sheep or goats. Enemy livestock is a future raid, not this menu. The player’s own camp never auto-slaughters the flock. If the herder dies on the way, that animal goes wild again. After it has joined, a dead herder does not take it out of the clan.
+
 ### Wool
 
-Farm (sheep + feed, 1 woman, max 4) → Resource. Weaver → wool Sheet. Tailor → warm cloak.
+Animal pen (sheep + feed, one woman working) → wool per sheep each cycle. T1 is 1 per sheep. T2 and T3 are faster and yield more per sheep. Weaver → wool Sheet. Tailor → warm cloak.
 
 ### Sinew
 
@@ -644,7 +648,7 @@ Butcher → Resource. → Cordage thread. Sew only.
 
 ### Milk
 
-Dairy: feed + goats + small empties → Food (milk) in bottles. Cheese / Butter consume milk, return empty.
+Animal pen: feed + goats + one woman working → loose milk per goat each cycle. T1 is 1 per goat. T2 and T3 are faster and yield more per goat. No bottle. Cheese / Butter consume that milk.
 
 ### Stew
 
@@ -679,7 +683,7 @@ Sheet + cordage at Tailor. T1 or T3: **same cost**. T3 more likely **master** wo
 1. Keep current items; fix fiber/diet to match §3.2.  
 2. Woman haul loop on **existing** oven + drying rack (honest labor).  
 3. Split leather into sheet + strips when Tailor exists; until then hide→leather in code can stay.  
-4. Dairy/farm: 1 woman, max 4 animals, feed + death. Small bottles for milk.  
+4. Animal pen replaces Farm + Dairy: tiers 4/8/12 animals with 1/2/3 women, one timer, wool per sheep and milk per goat, feed only, loose milk, raid destroys the pen.  
 5. Pit fire + small pots; Hearth as a new building; Oven bread-only.  
 6. Weaver + Tailor T1 cloaks.  
 7. Cheese / Butter / Shaman / Mortar.  

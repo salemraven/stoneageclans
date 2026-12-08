@@ -408,27 +408,27 @@ func _break_herd_relationships() -> void:
 		
 		var other_herder = other_npc.get("herder")
 		if other_herder == npc:
+			var clear_clan: bool = false
+			if other_npc.has_method("should_clear_clan_on_herder_death"):
+				clear_clan = bool(other_npc.should_clear_clan_on_herder_death())
 			if other_npc.has_method("_clear_herd"):
 				other_npc._clear_herd()
 			else:
 				other_npc.set("is_herded", false)
 				other_npc.set("herder", null)
 				other_npc.set("herd_mentality_active", false)
-			
-			# If they were in a clan because of the herder, make them wild again
-			# Only clear clan_name if they're herdable NPCs (women, sheep, goats)
-			var other_type: String = other_npc.get("npc_type") if other_npc else ""
-			if other_type == "woman" or other_type == "sheep" or other_type == "goat":
-				# Make them wild again (clear clan_name)
+			if clear_clan:
 				var old_clan = other_npc.get("clan_name") if other_npc else ""
-				if old_clan != "":
-					other_npc.set("clan_name", "")
-					print("🔄 %s released from herd - became wild (was in clan: %s)" % [
-						other_npc.get("npc_name") if other_npc else "NPC",
-						old_clan
-					])
+				if other_npc.has_method("set_clan_name"):
+					other_npc.set_clan_name("", "herder_died")
 				else:
-					print("🔄 %s released from herd - became wild" % (other_npc.get("npc_name") if other_npc else "NPC"))
+					other_npc.set("clan_name", "")
+				print("🔄 %s released from herd - became wild (was in clan: %s)" % [
+					other_npc.get("npc_name") if other_npc else "NPC",
+					old_clan
+				])
+			elif str(other_npc.get("npc_type")) in ["sheep", "goat"] and str(other_npc.get("clan_name")) != "":
+				print("🔄 %s released from herd - kept clan (herder died)" % (other_npc.get("npc_name") if other_npc else "NPC"))
 			
 			# Force FSM to re-evaluate state
 			var other_fsm = other_npc.get("fsm")

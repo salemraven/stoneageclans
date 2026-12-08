@@ -99,12 +99,10 @@ func _ready() -> void:
 		_setup_living_hut()
 		apply_hut_art()
 	
-	if building_type in [ResourceData.ResourceType.FARM, ResourceData.ResourceType.DAIRY_FARM]:
-		if BalanceConfig:
-			animal_calories_max = float(BalanceConfig.animal_building_calories_max)
-		_connect_animal_simulation_tick()
+	if building_type in [ResourceData.ResourceType.FARM, ResourceData.ResourceType.DAIRY_FARM] or is_pen_hut():
+		_arm_animal_calories()
 	
-	# Farm/Dairy: use correct empty sprite (farm.png/dairy.png), not icon (farm1.png)
+	# Farm/Dairy: both use the pen picture. Count sprites are no longer swapped in.
 	if building_type in [ResourceData.ResourceType.FARM, ResourceData.ResourceType.DAIRY_FARM]:
 		_update_building_sprite()
 	
@@ -177,10 +175,18 @@ func get_woman_slot_count() -> int:
 	return 0
 
 func get_animal_slot_count() -> int:
+	if is_pen_hut():
+		return HutSpecialtyScript.PEN_ANIMAL_SLOTS
 	match building_type:
 		ResourceData.ResourceType.FARM: return 3  # sheep
 		ResourceData.ResourceType.DAIRY_FARM: return 3  # goats
 	return 0
+
+func is_pen_hut() -> bool:
+	return building_type == ResourceData.ResourceType.LIVING_HUT and hut_specialty == "pen"
+
+func accepts_pen_animal(kind: String) -> bool:
+	return is_pen_hut() and (kind == "sheep" or kind == "goat")
 
 func get_animal_type_for_building() -> String:
 	match building_type:
@@ -410,10 +416,9 @@ func _setup_collision() -> void:
 	
 	add_child(collision_area)
 
-func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		print("Building clicked: %s" % ResourceData.get_resource_name(building_type))
-		_on_clicked()
+func _on_input_event(_viewport: Node, _event: InputEvent, _shape_idx: int) -> void:
+	# Left click does not open the stockpile. Right-click Info and the I key do.
+	return
 
 func _on_clicked() -> void:
 	var main: Node = get_tree().get_first_node_in_group("main")
@@ -630,10 +635,17 @@ func specialize_hut(kind: String) -> bool:
 	var claim := _find_land_claim()
 	if claim == null or claim.inventory == null:
 		return false
-	return HutSpecialtyScript.specialize(self, claim.inventory, kind)
+	if not HutSpecialtyScript.specialize(self, claim.inventory, kind):
+		return false
+	if kind == "pen":
+		_grow_animal_slots(HutSpecialtyScript.PEN_ANIMAL_SLOTS)
+		_arm_animal_calories()
+	return true
 
 
 func dismantle_hut_production() -> bool:
+	if is_pen_hut():
+		_release_pen_animals()
 	var woman := HutCarryScript.home_woman(self)
 	var cleared := HutSpecialtyScript.dismantle(self)
 	if woman != null and woman.get("task_runner") != null and woman.task_runner.has_method("cancel_current_job"):
@@ -709,37 +721,14 @@ func _update_oven_cook_animation(delta: float) -> void:
 func _update_building_sprite() -> void:
 	if not sprite or not is_instance_valid(sprite):
 		return
-	var animal_count := 0
-	for n in animal_slots:
-		if n != null and is_instance_valid(n):
-			animal_count += 1
-	# Sprite by filled count (1=farm1/dairy1, 2=farm2/dairy2, 3=farm3/dairy3). If dairy1 shows 3 goats, asset naming may be inverted.
-	var idx := clampi(animal_count, 1, 3) if animal_count > 0 else 0
-	match building_type:
-		ResourceData.ResourceType.FARM:
-			var path: String
-			if animal_count == 0:
-				path = "res://assets/sprites/farm.png"
-			else:
-				path = "res://assets/sprites/farm%d.png" % idx
-			var tex := load(path) as Texture2D
-			if tex:
-				sprite.texture = tex
-				sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-				YSortUtils.update_building_draw_order(sprite, self)
-		ResourceData.ResourceType.DAIRY_FARM:
-			var path: String
-			if animal_count == 0:
-				path = "res://assets/sprites/dairy.png"
-			else:
-				path = "res://assets/sprites/dairy%d.png" % idx
-			var tex := load(path) as Texture2D
-			if not tex and animal_count == 2:
-				tex = load("res://assets/sprites/dairy1.png") as Texture2D
-			if tex:
-				sprite.texture = tex
-				sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-				YSortUtils.update_building_draw_order(sprite, self)
+	if building_type != ResourceData.ResourceType.FARM and building_type != ResourceData.ResourceType.DAIRY_FARM:
+		return
+	var tex := load("res://assets/buildings/pen.png") as Texture2D
+	if tex == null:
+		return
+	sprite.texture = tex
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	YSortUtils.update_building_draw_order(sprite, self)
 
 func set_active(active: bool) -> void:
 	is_active = active
@@ -1165,11 +1154,74 @@ func _connect_animal_simulation_tick() -> void:
 		_animal_sim_connected = true
 
 
-func _on_animal_simulation_tick(_delta_game_time: float) -> void:
+func _arm_animal_calories() -> void:
+	if BalanceConfig:
+		animal_calories_max = float(BalanceConfig.animal_building_calories_max)
+	_connect_animal_simulation_tick()
+
+
+func _grow_animal_slots(count: int) -> void:
+	if animal_slots.size() < count:
+		animal_slots.resize(count)
+	if animal_slot_reserved_by.size() < count:
+		animal_slot_reserved_by.resize(count)
+
+
+func _release_pen_animals() -> void:
+	var held: Array = animal_slots.duplicate()
+	for animal in held:
+		if animal != null and is_instance_valid(animal) and OccupationSystem:
+			OccupationSystem.unassign(animal, "pen_dismantle")
+	animal_slots.clear()
+	animal_slot_reserved_by.clear()
+
+
+func sheep_daily_calories() -> int:
+	return BalanceConfig.farm_daily_calories_per_sheep if BalanceConfig else 600
+
+
+func goat_daily_calories() -> int:
+	return BalanceConfig.dairy_daily_calories_per_goat if BalanceConfig else 650
+
+
+func animal_daily_calorie_drain() -> int:
+	if is_pen_hut():
+		var counts := HutSpecialtyScript.pen_headcount(self)
+		return counts.x * sheep_daily_calories() + counts.y * goat_daily_calories()
 	if building_type == ResourceData.ResourceType.FARM:
-		_process_animal_calories(BalanceConfig.farm_daily_calories_per_sheep if BalanceConfig else 600)
-	elif building_type == ResourceData.ResourceType.DAIRY_FARM:
-		_process_animal_calories(BalanceConfig.dairy_daily_calories_per_goat if BalanceConfig else 650)
+		return _count_occupied_animals() * sheep_daily_calories()
+	if building_type == ResourceData.ResourceType.DAIRY_FARM:
+		return _count_occupied_animals() * goat_daily_calories()
+	return 0
+
+
+func _on_animal_simulation_tick(_delta_game_time: float) -> void:
+	var step := 120.0
+	if SimulationManager:
+		step = float(SimulationManager.tick_interval_seconds)
+	apply_feed_elapsed(step)
+
+
+func apply_feed_elapsed(elapsed_sec: float) -> void:
+	if elapsed_sec <= 0.0:
+		return
+	if not is_pen_hut() and building_type != ResourceData.ResourceType.FARM and building_type != ResourceData.ResourceType.DAIRY_FARM:
+		return
+	var daily := animal_daily_calorie_drain()
+	if daily <= 0:
+		return
+	var day_seconds := 600.0
+	if SimulationManager:
+		day_seconds = float(SimulationManager.tick_interval_seconds) * float(maxi(1, SimulationManager.ticks_per_sim_day))
+	if day_seconds <= 0.0:
+		day_seconds = 600.0
+	animal_calories = maxf(0.0, animal_calories - float(daily) * (elapsed_sec / day_seconds))
+	_consume_animal_food_from_inventory()
+	while animal_calories <= 0.0:
+		var owed := animal_daily_calorie_drain()
+		if owed <= 0 or not _drop_one_hungry_animal():
+			break
+		animal_calories += float(owed)
 
 
 func _count_occupied_animals() -> int:
@@ -1178,21 +1230,6 @@ func _count_occupied_animals() -> int:
 		if animal and is_instance_valid(animal):
 			count += 1
 	return count
-
-
-func _process_animal_calories(calories_per_animal: int) -> void:
-	var animal_count: int = _count_occupied_animals()
-	if animal_count <= 0:
-		return
-	var ticks_per_day: int = 5
-	if SimulationManager:
-		ticks_per_day = maxi(1, SimulationManager.ticks_per_sim_day)
-	var daily_drain: float = float(animal_count * calories_per_animal)
-	var drain_per_tick: float = daily_drain / float(ticks_per_day)
-	animal_calories = maxf(0.0, animal_calories - drain_per_tick)
-	_consume_animal_food_from_inventory()
-	if animal_calories <= 0.0:
-		_starve_one_animal()
 
 
 func _consume_animal_food_from_inventory() -> void:
@@ -1224,14 +1261,26 @@ func _starve_one_animal() -> void:
 			break
 
 
+func _drop_one_hungry_animal() -> bool:
+	var before := _count_occupied_animals()
+	_starve_one_animal()
+	if _count_occupied_animals() < before:
+		return true
+	if not has_meta(HutSpecialtyScript.PEN_SLEEP_SHEEP):
+		return false
+	var goats := int(get_meta(HutSpecialtyScript.PEN_SLEEP_GOATS, 0))
+	var sheep := int(get_meta(HutSpecialtyScript.PEN_SLEEP_SHEEP, 0))
+	if goats > 0:
+		set_meta(HutSpecialtyScript.PEN_SLEEP_GOATS, goats - 1)
+		return true
+	if sheep > 0:
+		set_meta(HutSpecialtyScript.PEN_SLEEP_SHEEP, sheep - 1)
+		return true
+	return false
+
+
 func get_animal_calorie_days_buffer() -> float:
-	var animal_count: int = _count_occupied_animals()
-	if animal_count <= 0:
-		return 99.0
-	var per_animal: int = BalanceConfig.farm_daily_calories_per_sheep if building_type == ResourceData.ResourceType.FARM else BalanceConfig.dairy_daily_calories_per_goat
-	if not BalanceConfig:
-		per_animal = 600
-	var daily: float = float(animal_count * per_animal)
+	var daily := float(animal_daily_calorie_drain())
 	if daily <= 0.0:
 		return 99.0
 	return animal_calories / daily

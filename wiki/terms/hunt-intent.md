@@ -11,7 +11,7 @@ search:
 
 ## Definition
 
-AI clans: the brain says hunt when that ring has prey and the food math allows. Player clans: the brain does not run the hunt. You use Peace, Agro, or Hunt.
+AI clans: the brain says hunt when that ring has prey and the food math allows. One hunting party, one animal. The party rules are `bible/hunting.md`. Player clans: the brain does not run the hunt. You use Peace, Agro, or Hunt.
 
 ## What it is not
 

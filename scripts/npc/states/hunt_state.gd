@@ -2,6 +2,7 @@ extends "res://scripts/npc/states/base_state.gd"
 
 const CorpseJobs = preload("res://scripts/systems/corpse_job_service.gd")
 const ThrowHitResolver = preload("res://scripts/combat/throw_hit_resolver.gd")
+const HuntStyleScript = preload("res://scripts/ai/hunt_style.gd")
 
 # Hunt State — AI clan hunting party (Area of Hunt → chase wild prey: deer, mammoth). Sheep/goat are herd-only.
 # Pull-based: ClanBrain sets hunt intent; mirrors raid_state flow (assemble → move → engage → return).
@@ -12,7 +13,6 @@ enum HuntPhase { FORMING, CHASING, KILLING, LOOTING, RETURNING }
 var hunt_phase: HuntPhase = HuntPhase.FORMING
 var land_claim: Node = null
 var clan_brain: RefCounted = null
-var assembly_timeout: float = 30.0
 var assembly_timer: float = 0.0
 var _loot_timer: float = 0.0
 var _loot_butcher_started_logged: bool = false
@@ -27,7 +27,6 @@ const HUNT_SKIP_RALLY_DIST: float = 450.0
 
 var _hunt_abort_logged: bool = false
 var _hunt_prey_killed_logged: bool = false
-var _hunt_arc_mode_set: bool = false
 var _hunt_close_timer: float = 0.0
 var _hunt_attack_triggered: bool = false
 
@@ -37,6 +36,10 @@ func enter() -> void:
 	# Defensive: ordered followers should be party, not hunt (race if FSM beat _form_hunt_party).
 	var nt0: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
 	if npc.get("follow_is_ordered") and (nt0 == "caveman" or nt0 == "clansman") and fsm:
+		fsm.change_state("party")
+		return
+	_find_clan_brain()
+	if clan_brain and clan_brain.has_method("is_hunt_party_leader") and not clan_brain.is_hunt_party_leader(npc) and fsm:
 		fsm.change_state("party")
 		return
 	_cancel_tasks_if_active()
@@ -58,6 +61,9 @@ func enter() -> void:
 	npc.set("is_hostile", true)
 	var hint_resume: Dictionary = clan_brain.get_hunt_intent() if clan_brain.has_method("get_hunt_intent") else {}
 	var prey_resume: Node = _resolve_prey_from_hint(hint_resume)
+	var resume_chase: bool = npc.has_meta("hunt_resume_chase") and bool(npc.get_meta("hunt_resume_chase"))
+	if resume_chase:
+		npc.remove_meta("hunt_resume_chase")
 	if prey_resume:
 		var prey_dead_resume: bool = false
 		if prey_resume.has_method("is_dead"):
@@ -72,6 +78,8 @@ func enter() -> void:
 			_prepare_looting_entry()
 		elif int(hint_resume.get("state", 0)) == 4:
 			hunt_phase = HuntPhase.RETURNING
+		elif resume_chase:
+			hunt_phase = HuntPhase.CHASING
 		elif npc.global_position.distance_to(prey_resume.global_position) < HUNT_SKIP_RALLY_DIST:
 			hunt_phase = HuntPhase.CHASING
 		elif npc.global_position.distance_to(prey_resume.global_position) < HUNT_ENCIRCLE_LEADER_DIST:
@@ -84,24 +92,18 @@ func enter() -> void:
 	_loot_timer = 0.0
 	_loot_butcher_started_logged = false
 	var nn: String = str(npc.get("npc_name")) if npc.get("npc_name") != null else str(npc.name)
-	print("🎯 HUNT_STATE: %s joined hunt (FORMING)" % nn)
+	print("🎯 HUNT_STATE: %s joined hunt (%s)" % [nn, HuntPhase.keys()[hunt_phase]])
 	var pi = npc.get_node_or_null("/root/PlaytestInstrumentor")
 	if pi and pi.is_enabled() and pi.has_method("hunt_joined"):
 		pi.hunt_joined(nn, HuntPhase.keys()[hunt_phase])
 	_hunt_abort_grace_timer = 0.0
 	_hunt_abort_logged = false
 	_hunt_prey_killed_logged = false
-	_hunt_arc_mode_set = false
 	_hunt_close_timer = 0.0
 	_hunt_attack_triggered = false
-	if npc:
-		npc.set_meta("chunk_sticky", true)
 
 func exit() -> void:
 	_cancel_tasks_if_active()
-	if npc:
-		if npc.has_meta("chunk_sticky"):
-			npc.remove_meta("chunk_sticky")
 	if npc:
 		if npc.has_meta("is_stalking"):
 			npc.remove_meta("is_stalking")
@@ -164,7 +166,7 @@ func update(delta: float) -> void:
 
 func _update_forming(delta: float) -> void:
 	assembly_timer += delta
-	if assembly_timer > assembly_timeout:
+	if HuntStyleScript.recruit_timeout_fires(assembly_timer):
 		_emit_hunt_abort_if_needed("assembly_timeout")
 		if fsm:
 			fsm.change_state("wander")
@@ -199,20 +201,38 @@ func _update_chasing(_delta: float) -> void:
 		return
 	var prey_pos: Vector2 = prey.global_position
 	var dist: float = npc.global_position.distance_to(prey_pos)
-	var stalk := bool(hint0.get("use_stalk_approach", false))
-	if stalk and dist > 200.0:
-		npc.set_meta("is_stalking", true)
-	else:
-		if npc.has_meta("is_stalking"):
-			npc.remove_meta("is_stalking")
 	if npc.steering_agent:
 		var hold_at: float = ThrowHitResolver.SPEAR_RANGE_PX * 0.85
+		var opening: bool = str(hint0.get("target_type", "")) == "deer" and str(hint0.get("style", "")) != "run" and not bool(hint0.get("volley_open", false)) and not bool(hint0.get("hit", false))
+		if opening:
+			hold_at = ThrowHitResolver.SPEAR_RANGE_PX * 0.92
+		if opening and not bool(hint0.get("party_ready", false)):
+			var hold_pos: Vector2 = npc.global_position
+			if clan_brain.has_method("leader_dumps_before_hunt") and clan_brain.leader_dumps_before_hunt(npc):
+				var dump_claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+				if dump_claim is Node2D:
+					hold_pos = (dump_claim as Node2D).global_position
+			if npc.steering_agent.has_method("retarget_seek"):
+				npc.steering_agent.retarget_seek(hold_pos)
+			else:
+				npc.steering_agent.set_target_position(hold_pos)
+			return
+		var aim: Vector2 = prey_pos
+		if opening and dist > hold_at:
+			var away: Vector2 = npc.global_position - prey_pos
+			if away.length_squared() < 4.0:
+				away = Vector2.RIGHT
+			else:
+				away = away.normalized()
+			var side: Vector2 = Vector2(-away.y, away.x)
+			var phase: float = Time.get_ticks_msec() / 1000.0 * 0.35
+			aim = prey_pos + side * sin(phase) * 30.0
 		if dist > hold_at:
-			npc.steering_agent.set_target_position(prey_pos)
+			npc.steering_agent.set_target_position(aim)
 		else:
 			npc.steering_agent.set_target_position(npc.global_position)
-	if dist <= ThrowHitResolver.SPEAR_RANGE_PX:
-		_ensure_hunt_arc_stance()
+	var attack_open: bool = bool(hint0.get("volley_open", false)) or str(hint0.get("style", "")) == "run" or str(hint0.get("target_type", "")) != "deer"
+	if dist <= ThrowHitResolver.SPEAR_RANGE_PX and not _drive_waiting(hint0) and attack_open:
 		hunt_phase = HuntPhase.KILLING
 
 func _update_killing() -> void:
@@ -269,6 +289,10 @@ func _prepare_looting_entry() -> void:
 	npc.set_meta("hunt_loot_hide", 0)
 	npc.set_meta("hunt_loot_bone", 0)
 	npc.set_meta("hunt_butcher_units", 0)
+
+func _drive_waiting(hint: Dictionary) -> bool:
+	return str(hint.get("style", "")) == "drive" and not bool(hint.get("drive_sprung", false))
+
 
 func _resolve_prey_from_hint(hint: Dictionary) -> Node:
 	var raw_prey = hint.get("target")
@@ -364,15 +388,6 @@ func _finish_looting(reason: String) -> void:
 		CorpseJobs.clear_worker_meta(npc)
 	hunt_phase = HuntPhase.RETURNING
 
-func _ensure_hunt_arc_stance() -> void:
-	if _hunt_arc_mode_set or not clan_brain:
-		return
-	if not clan_brain.has_method("set_hunt_party_arc_stance"):
-		return
-	clan_brain.set_hunt_party_arc_stance()
-	_hunt_arc_mode_set = true
-
-
 func _find_clan_brain() -> void:
 	# Do not clear cache first: get_my_land_claim() can be null for a frame at territory edges.
 	var claim = npc.get_my_land_claim() if npc and npc.has_method("get_my_land_claim") else null
@@ -407,6 +422,8 @@ func can_enter() -> bool:
 	if not clan_brain or not clan_brain.has_method("is_hunting"):
 		return false
 	if not clan_brain.is_hunting():
+		return false
+	if clan_brain.has_method("is_hunt_party_leader") and not clan_brain.is_hunt_party_leader(npc):
 		return false
 	if clan_brain.has_method("is_hunt_looting") and clan_brain.is_hunt_looting():
 		return false

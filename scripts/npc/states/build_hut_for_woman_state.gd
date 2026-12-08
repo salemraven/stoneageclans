@@ -255,6 +255,9 @@ func can_enter() -> bool:
 		return false
 	if npc.get("npc_type") != "caveman" and npc.get("npc_type") != "clansman":
 		return false
+	# A hut for a woman waits. He stays with the hunting party until that hunt is over.
+	if bool(npc.get_meta("hunt_joined", false)):
+		return false
 	if not npc.has_meta(META_QUEUE):
 		return false
 	var q: Array = npc.get_meta(META_QUEUE) as Array

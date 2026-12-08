@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://caieac4jw6i58"
-path="res://.godot/imported/farm hut.png-81ea15a16e5a2eb270b86231c27c203f.ctex"
+path="res://.godot/imported/pen.png-3fb375f955f9e99a2923e1a02aaab392.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/buildings/farm hut.png"
-dest_files=["res://.godot/imported/farm hut.png-81ea15a16e5a2eb270b86231c27c203f.ctex"]
+source_file="res://assets/buildings/pen.png"
+dest_files=["res://.godot/imported/pen.png-3fb375f955f9e99a2923e1a02aaab392.ctex"]
 
 [params]
 

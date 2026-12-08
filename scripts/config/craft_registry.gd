@@ -1,21 +1,24 @@
 extends RefCounted
 class_name CraftRegistry
 
-# Registry of player craftables (Oldowan, Cordage, Campfire, Travois)
-# Uses combined inventory + hotbar for affordability check
+# Registry of player craftables (Oldowan, Cordage, Campfire, Travois, Spear)
+# Uses combined inventory + hotbar for affordability check.
+# cost is used up. kept must be in the bag or hotbar and stays there.
 
 class CraftData:
 	var output_type: ResourceData.ResourceType
 	var display_name: String
 	var icon_path: String
 	var cost: Dictionary  # {"stone": 2, "fiber": 3, ...}
+	var kept: Dictionary  # {"oldowan": 1} — required, not consumed
 	var duration: float  # Seconds to craft
 	
-	func _init(type: ResourceData.ResourceType, name: String, icon: String, craft_cost: Dictionary, craft_duration: float = 1.0):
+	func _init(type: ResourceData.ResourceType, name: String, icon: String, craft_cost: Dictionary, craft_duration: float = 1.0, craft_kept: Dictionary = {}):
 		output_type = type
 		display_name = name
 		icon_path = icon
 		cost = craft_cost
+		kept = craft_kept
 		duration = craft_duration
 
 static var _crafts: Array[CraftData] = []
@@ -52,6 +55,14 @@ static func _initialize_crafts() -> void:
 		{"wood": 2, "cordage": 2},
 		2.5
 	))
+	_crafts.append(CraftData.new(
+		ResourceData.ResourceType.SPEAR,
+		"Spear",
+		"res://assets/placeholder_cards/spear.png",
+		{"wood": 1},
+		2.0,
+		{"oldowan": 1}
+	))
 
 static func get_all_crafts() -> Array[CraftData]:
 	_initialize_crafts()
@@ -70,6 +81,7 @@ static func material_name_to_type(material_name: String) -> ResourceData.Resourc
 		"stone": return ResourceData.ResourceType.STONE
 		"fiber": return ResourceData.ResourceType.FIBER
 		"cordage": return ResourceData.ResourceType.CORDAGE
+		"oldowan": return ResourceData.ResourceType.OLDOWAN
 		"hide": return ResourceData.ResourceType.HIDE
 		"bone": return ResourceData.ResourceType.BONE
 		"berries": return ResourceData.ResourceType.BERRIES
@@ -84,13 +96,20 @@ static func can_afford(craft: CraftData, inventory_data: InventoryData, hotbar_d
 	if not craft:
 		return false
 	
-	for material_type in craft.cost:
-		var required_count: int = craft.cost[material_type]
+	if not _has_materials(craft.cost, inventory_data, hotbar_data):
+		return false
+	if not _has_materials(craft.kept, inventory_data, hotbar_data):
+		return false
+	return true
+
+
+static func _has_materials(needs: Dictionary, inventory_data: InventoryData, hotbar_data: InventoryData) -> bool:
+	for material_type in needs:
+		var required_count: int = int(needs[material_type])
 		var resource_type: ResourceData.ResourceType = material_name_to_type(material_type)
 		var total: int = count_in_inventory(inventory_data, resource_type) + count_in_inventory(hotbar_data, resource_type)
 		if total < required_count:
 			return false
-	
 	return true
 
 static func consume_materials(craft: CraftData, inventory_data: InventoryData, hotbar_data: InventoryData) -> bool:

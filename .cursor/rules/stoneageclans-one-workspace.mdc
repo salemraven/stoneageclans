@@ -3,9 +3,9 @@ description: Single Cursor entry point for Stone Age Clans — no soc planning m
 alwaysApply: true
 ---
 
-# One workspace
+# One project — Stone Age Clans
 
-- Game root: this repo (`project.godot` here).
-- Human opens **`stoneageclans.code-workspace`** only — not `soc planning` multi-root (archived under `backups/cursor_archived/`).
-- Routine work: **IDE** on this folder. Cloud/Agents home **Projects** are not the default for implementation.
-- Details: **`AGENTS.md`** at repo root.
+- Single repo + single workspace file: **`stoneageclans.code-workspace`** (folder name in UI: **Stone Age Clans**).
+- Never open archived multi-root: `backups/cursor_archived/soc-planning-stoneageclans-workspace.code-workspace`.
+- New topics = new **chat** in the same workspace — not a new workspace or stray **Project** unless the user asks for cloud-only work.
+- **`AGENTS.md`** at repo root is the human workflow source of truth.

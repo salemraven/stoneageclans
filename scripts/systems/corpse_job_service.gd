@@ -78,7 +78,9 @@ static func worker_can_pull(worker: Node, claim: Node) -> bool:
 		return false
 	if FightOverScript.is_living_attack_target(worker.get("combat_target")):
 		return false
-	if worker.get("is_herded") == true and worker.get("follow_is_ordered") == true:
+	# Ordered follow blocks a normal gather. It does not block the hunting party from the body.
+	var on_hunt: bool = bool(worker.get_meta("hunt_joined", false))
+	if not on_hunt and worker.get("is_herded") == true and worker.get("follow_is_ordered") == true:
 		return false
 	if not worker.get("inventory"):
 		return false

@@ -845,6 +845,12 @@ func _leader_line_color_for_follower(follower: Node) -> Color:
 	return YSortUtils.WORLD_OVERLAY_LINE_HERD_COLOR
 
 
+func _leader_line_width_for_follower(follower: Node) -> float:
+	if _follower_is_party_rts_line(follower):
+		return YSortUtils.WORLD_OVERLAY_LINE_PARTY_WIDTH_PX
+	return YSortUtils.WORLD_OVERLAY_LINE_WIDTH_PX
+
+
 func _ensure_leader_line(i: int) -> Line2D:
 	while _leader_line_pool.size() <= i:
 		var line := Line2D.new()
@@ -874,6 +880,7 @@ func _draw_leader_lines() -> void:
 			continue
 		line.visible = true
 		line.default_color = _leader_line_color_for_follower(follower)
+		line.width = _leader_line_width_for_follower(follower)
 		line.points = PackedVector2Array([Vector2.ZERO, to_local(follower.global_position)])
 	for i in range(n, _leader_line_pool.size()):
 		_leader_line_pool[i].visible = false

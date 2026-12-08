@@ -19,7 +19,7 @@ const RIGHT_HAND_SLOT_INDEX := 0   # Slot 1 (right hand) = index 0 — primary w
 const LEFT_HAND_SLOT_INDEX := 1    # Slot 2 (left hand) = index 1
 const SLOT_SIZE := 40
 const PANEL_WIDTH := 320
-const PANEL_HEIGHT := 360
+const PANEL_HEIGHT := 408
 const HOTBAR_HEIGHT := 48
 const VITALS_BAR_HEIGHT := 8
 const VITALS_BAR_ROW_GAP := 3

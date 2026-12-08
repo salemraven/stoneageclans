@@ -142,6 +142,8 @@ func _setup_visuals() -> void:
 				"res://assets/sprites/mushroom2.png"
 			]
 			sprite_path = mush_paths[randi() % mush_paths.size()]
+		ResourceData.ResourceType.SPEAR:
+			sprite_path = ResourceData.get_resource_icon_path(item_type)
 		_:
 			return  # Not a valid ground item type
 	
@@ -156,6 +158,18 @@ func _setup_visuals() -> void:
 			var base_scale: float = (2.0 / 3.0 if item_type == ResourceData.ResourceType.MUSHROOM else 1.0) * wps
 			sprite.scale = Vector2(base_scale, base_scale)
 			sprite.position = YSortUtils.get_grass_sprite_position_for_texture(tex, base_scale)
+			# spear.png is the hand picture, 471×835. Stone and wood are 32. The same scale draws a huge spear.
+			if item_type == ResourceData.ResourceType.SPEAR:
+				var flight: Vector2 = get_meta("thrown_visual_scale", Vector2.ZERO) as Vector2
+				if flight.length_squared() <= 0.0001:
+					flight = Vector2(0.12, 0.12)
+				var parent_scale: Vector2 = global_scale.abs()
+				if parent_scale.x > 0.001 and parent_scale.y > 0.001:
+					sprite.scale = Vector2(flight.x / parent_scale.x, flight.y / parent_scale.y)
+				else:
+					sprite.scale = flight
+				sprite.rotation = float(get_meta("thrown_visual_rotation", 0.0))
+				sprite.position = Vector2.ZERO
 			sprite.visible = true
 
 func _setup_collision() -> void:

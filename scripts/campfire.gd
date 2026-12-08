@@ -179,11 +179,9 @@ func _draw_radius() -> void:
 	radius_indicator.add_child(line)
 
 
-func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var main = get_tree().get_first_node_in_group("main")
-		if main and main.has_method("_on_campfire_clicked"):
-			main._on_campfire_clicked(self)
+func _on_input_event(_viewport: Node, _event: InputEvent, _shape_idx: int) -> void:
+	# Left click does not open the campfire stockpile. Right-click Info and the I key do.
+	return
 
 
 func _process(delta: float) -> void:

@@ -428,9 +428,9 @@ func get_enemies_in_claim() -> Array:
 	_enemies_in_claim = valid
 	return _enemies_in_claim
 
-func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_on_clicked()
+func _on_input_event(_viewport: Node, _event: InputEvent, _shape_idx: int) -> void:
+	# Left click does not open the flag stockpile. Right-click Info and the I key do.
+	return
 
 func _on_clicked() -> void:
 	# Signal to main that this land claim was clicked

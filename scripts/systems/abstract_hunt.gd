@@ -2,6 +2,8 @@ class_name AbstractHunt
 extends RefCounted
 ## Off-screen hunting: dormant clans hunt one wild prey per settlement tick (Phase 4).
 
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
+
 const HUNT_INTENT_NONE: int = 0
 
 const HUNTABLE_TYPES: Array[String] = ["deer", "sheep", "goat"]
@@ -82,7 +84,7 @@ static func hunt_for_claim(
 		var rt: ResourceData.ResourceType = YIELD_KEY_TO_TYPE.get(key, ResourceData.ResourceType.NONE) as ResourceData.ResourceType
 		if rt == ResourceData.ResourceType.NONE:
 			continue
-		var added: int = _add_loot_to_inventory(inventory, rt, amount)
+		var added: int = _add_loot_to_inventory(claim, inventory, rt, amount)
 		loot[key] = added
 
 	var stable_id: String = ""
@@ -141,11 +143,13 @@ static func _pick_prey(candidates: Array, chunk_coords: Vector2i, claim_clan: St
 	return candidates[idx] as Node
 
 
-static func _add_loot_to_inventory(inventory: InventoryData, item_type: ResourceData.ResourceType, amount: int) -> int:
+static func _add_loot_to_inventory(claim: Node, inventory: InventoryData, item_type: ResourceData.ResourceType, amount: int) -> int:
 	var added := 0
 	for _i in amount:
 		if not inventory.has_space() and inventory.get_count(item_type) >= inventory.max_stack:
 			break
 		inventory.add_item(item_type, 1)
+		if claim != null and ResourceData.is_food(item_type):
+			ClaimFoodAudit.record(claim, inventory, item_type, 1, "settlement_hunt")
 		added += 1
 	return added

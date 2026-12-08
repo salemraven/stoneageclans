@@ -69,7 +69,7 @@ Clan morale under 30 still calls off a raid that has already started.
 | 1 | `blood` | A named neighbor killed our people, and that neighbor passes the odds gate. The grudge stays open until answered (below) even when the gate says no. It does not expire on a timer. Morale is at least 30. The 60-second cooldown still blocks a new raid from starting. | If several bloods pass the gate, the neighbor with the **worst open score**. If the worst rival fails the gate, skip them. Do not suicide. |
 | 2 | `theft` | A named neighbor took a woman or an animal (`stole` wrong recorded **when the prize is taken**, not when she crosses the claim edge). Stays open until answered, even if the odds gate says no today. Morale is at least 30. | That neighbor, if they pass the odds gate and still hold the matching prize (`has_woman` / `has_animal`). Else `no_prize`. Code still also skips a larger camp. |
 | 3 | `food` | The pantry is under the hunger line and the warband is intact. The 3-day comfort bar does not apply. Morale is at least 30. | Closest listed neighbor who passes the odds gate **and** `has_food`. Else `no_prize`. Code still also skips a larger camp. |
-| 4 | `thin` | We are not hungry. Morale is at least 50. A listed neighbor has half our living fighters or fewer. | That thin camp, for **our** sharpest need (women short of Living Hut slots, else animals short of Farm/Dairy slots, else food) if they can supply it. Else `no_prize`. |
+| 4 | `thin` | We are not hungry. Morale is at least 50. A listed neighbor has half our living fighters or fewer. | That thin camp, for **our** sharpest need (women short of Living Hut slots, else animals short of Animal pen slots, else food) if they can supply it. Else `no_prize`. |
 | 5 | `restless` | Pantry has at least 3 days. Morale is at least 70. A long quiet stretch with no fight and no march. | Closest listed neighbor who passes the odds gate. Code still also skips a larger camp. |
 
 Blood and theft remember a clan name, a kind (`killed` or `stole`), and a time. The player-facing names of the deed-doers, kept after this pressure clears, are a rival mark in [story_data.md](story_data.md) §8. Restless reads the last time we fought or marched. Nothing else is a score.
@@ -89,7 +89,7 @@ The motive picks the goal. The party does not switch goals at the camp. If the g
 |--------|------|-----------|
 | `food` | Take food | After the leader has entered the target claim once: store empty, or every living raider **in range** has no bag room (not one bag, not before arrival). |
 | `theft` of a woman | Take women | Snapshot **one woman** from the chosen Living Hut (or one loose woman if no hut). Herd only listed prizes via `try_begin_raid_capture` (HerdManager cap, `_start_herd`, `follow_is_ordered`). Done when every listed prize is `joined` or `lost` and at least one `joined`. |
-| `theft` of an animal | Take animals | Snapshot **all** sheep/goats in the chosen Farm or Dairy. Same capture/join rules as women. |
+| `theft` of an animal | Take animals | Snapshot **all** sheep/goats in the chosen Animal pen. Same capture/join rules as women. Code today still uses Farm or Dairy until the pen exists. |
 | `blood` | Weaken | Two of their fighters are dead, then leave on purpose. No loot. |
 | `thin` | The sharpest need | Short of women, else short of animals, else food. Same done rules. |
 | `restless` | Weaken | Two fighter kills, then leave. |
@@ -100,9 +100,9 @@ Morale under 30 still ends the raid if the goal is unfinished. They do not pick 
 
 ### Sheltered women and penned animals
 
-A woman in a building is not raidable. Sheep in a Farm and goats in a Dairy are not raidable. The raiders destroy that building. When it falls, the occupants are put on the land claim. Only then can they be herded.
+A woman in a building is not raidable. Sheep and goats in an Animal pen are not raidable. The raiders destroy that building. When it falls, the occupants are put on the land claim. Only then can they be herded. Code today still shelters them in a Farm or a Dairy.
 
-One hit is not enough. A damaged building still holds them. They destroy only the building that holds the prize they came for. An empty hut, Farm, or Dairy is not a target. People and animals already loose on the claim need no building. If the building never falls, they do not pick another building. If the raid breaks before the building falls, the prize stays inside and the goal fails.
+One hit is not enough. A damaged building still holds them. They destroy only the building that holds the prize they came for. An empty hut or empty pen is not a target. People and animals already loose on the claim need no building. If the building never falls, they do not pick another building. If the raid breaks before the building falls, the prize stays inside and the goal fails.
 
 Raid leaders with `raid_joined` do **not** enter `herd_wildnpc` when herding a capture (`RAID_LEADER_GUARD`).
 
@@ -181,7 +181,7 @@ Stored on ClanBrain and duplicated to `land_claim.set_meta("raid_intent")`:
 | `target` | Enemy land claim |
 | `target_position` / `rally_point` | March and form-up |
 | `raider_quota` | Party size cap |
-| `building_target` | Living Hut / Farm / Dairy for capture goals; cleared after `RAID_BUILDING_DOWN` |
+| `building_target` | Living Hut or Animal pen for capture goals (code today: Farm / Dairy); cleared after `RAID_BUILDING_DOWN` |
 | `raid_prizes` | Snapshotted prizes with `pending` / `joined` / `lost` |
 | `food_arrived` | Food goal: leader entered target claim at least once |
 | `building_down_logged` | One `RAID_BUILDING_DOWN` per chosen building |

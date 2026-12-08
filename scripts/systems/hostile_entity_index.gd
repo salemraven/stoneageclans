@@ -9,6 +9,7 @@ const FILTER_FIGHTERS := 0
 const FILTER_HUNT_PREY := 1
 const FILTER_CLAIM_HOSTILES := 2
 const FILTER_NEARBY := 3
+const FILTER_WILD_HERDABLE := 4
 
 var _cell_size: int = 512
 var _cells: Dictionary = {}  # Vector2i -> Dictionary[int, Node]
@@ -167,6 +168,14 @@ func _passes_filter(origin: Vector2, r2: float, filter: int, viewer: Node, targe
 					return false
 			return true
 		FILTER_NEARBY:
+			return true
+		FILTER_WILD_HERDABLE:
+			if target_type != "woman" and target_type != "sheep" and target_type != "goat":
+				return false
+			if _clan_of(target) != "":
+				return false
+			if target.has_method("can_join_clan") and not bool(target.call("can_join_clan")):
+				return false
 			return true
 	return false
 

@@ -154,8 +154,8 @@ func _is_authority() -> bool:
 		return true
 	return parent.is_multiplayer_authority()
 
-func get_deer_threat_centroid(origin: Vector2, radius: float, _for_npc: NPCBase = null) -> Vector2:
-	"""Humans (player, caveman, clansman, woman) within radius — centroid for flee."""
+func get_deer_threat_points(origin: Vector2, radius: float, _for_npc: NPCBase = null) -> Array[Vector2]:
+	"""Humans who still count. Men waiting past the deer (hunt_drive_quiet) are left out."""
 	_prune_invalid()
 	var pts: Array[Vector2] = []
 	var r2: float = radius * radius
@@ -164,6 +164,8 @@ func get_deer_threat_centroid(origin: Vector2, radius: float, _for_npc: NPCBase 
 			continue
 		var th: HealthComponent = body.get_node_or_null("HealthComponent")
 		if th and th.is_dead:
+			continue
+		if body.has_meta("hunt_drive_quiet") and bool(body.get_meta("hunt_drive_quiet")):
 			continue
 		var is_player: bool = body.is_in_group("player")
 		if DebugConfig and DebugConfig.is_ignored_by_npcs(body):
@@ -175,10 +177,16 @@ func get_deer_threat_centroid(origin: Vector2, radius: float, _for_npc: NPCBase 
 		if d2 <= r2:
 			pts.append((body as Node2D).global_position)
 	if pts.is_empty():
-		# Fallback: Area overlap can miss MovingBody corner cases — treat player inside radius as threat.
 		var ply: Vector2 = _deer_player_threat_pos(origin, r2)
 		if ply != Vector2.ZERO:
-			return ply
+			pts.append(ply)
+	return pts
+
+
+func get_deer_threat_centroid(origin: Vector2, radius: float, _for_npc: NPCBase = null) -> Vector2:
+	"""Middle of get_deer_threat_points. One walk."""
+	var pts: Array[Vector2] = get_deer_threat_points(origin, radius, _for_npc)
+	if pts.is_empty():
 		return Vector2.ZERO
 	var acc := Vector2.ZERO
 	for p in pts:

@@ -17,6 +17,7 @@ func _run() -> void:
 	_test_slots()
 	_test_owner()
 	_test_moves()
+	_test_pen()
 	_test_hands()
 	_test_grain()
 	_test_old_oven()
@@ -54,6 +55,26 @@ func _test_slots() -> void:
 		_pass("clansman inventory unchanged")
 	else:
 		_fail("clansman inventory unchanged", str(man.inventory.slot_count))
+
+
+func _test_pen() -> void:
+	var hut := _inv(6, 20)
+	var claim := _inv(8, 20)
+	hut.add_item(ResourceData.ResourceType.WOOL, 2)
+	hut.add_item(ResourceData.ResourceType.MILK, 1)
+	var wool_trip := HutCarryScript.apply_move(hut, claim, "pen")
+	var milk_trip := HutCarryScript.apply_move(hut, claim, "pen")
+	var done := HutCarryScript.apply_move(hut, claim, "pen")
+	if str(wool_trip["kind"]) == "output" and int(wool_trip["type"]) == int(ResourceData.ResourceType.WOOL) and int(wool_trip["qty"]) == 2 and str(milk_trip["kind"]) == "output" and int(milk_trip["type"]) == int(ResourceData.ResourceType.MILK) and int(milk_trip["qty"]) == 1 and hut.get_count(ResourceData.ResourceType.WOOL) == 0 and hut.get_count(ResourceData.ResourceType.MILK) == 0 and claim.get_count(ResourceData.ResourceType.WOOL) == 2 and claim.get_count(ResourceData.ResourceType.MILK) == 1 and str(done["kind"]) == "wait":
+		_pass("pen wool and milk move to the claim")
+	else:
+		_fail("pen wool and milk move to the claim", "wool=%s milk=%s done=%s" % [wool_trip, milk_trip, done])
+	claim.add_item(ResourceData.ResourceType.FIBER, 4)
+	var no_input := HutCarryScript.next_action(hut, claim, "pen")
+	if str(no_input["kind"]) == "wait":
+		_pass("empty pen waits for wool or milk and does not haul an input")
+	else:
+		_fail("empty pen waits for wool or milk and does not haul an input", str(no_input))
 
 
 func _test_owner() -> void:

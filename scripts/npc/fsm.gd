@@ -679,8 +679,9 @@ func _evaluate_states() -> void:
 	if current_state_name == "herd_wildnpc" and npc and hc > 0:
 		return  # Transport locked - no evaluation, herder commits until delivery
 	
-	# Build hut: do not cancel for wander/gather/hunt while queue has pending jobs — only defend/combat may interrupt
-	var in_hut_build_and_busy: bool = (current_state_name == "build_hut_for_woman" and npc and npc.has_meta("build_hut_queue"))
+	# Build hut: do not cancel for wander/gather/hunt while queue has pending jobs — only defend/combat may interrupt.
+	# A hunting party pulls him off the hut. The job stays until the hunt is over.
+	var in_hut_build_and_busy: bool = (current_state_name == "build_hut_for_woman" and npc and npc.has_meta("build_hut_queue") and not bool(npc.get_meta("hunt_joined", false)))
 	if in_hut_build_and_busy:
 		var hut_q_busy: Variant = npc.get_meta("build_hut_queue")
 		if hut_q_busy is Array and not (hut_q_busy as Array).is_empty():
@@ -997,6 +998,8 @@ func _person_fight_lock_blocks(new_state_name: String) -> bool:
 	if npc.has_method("is_dead") and npc.is_dead():
 		return false
 	if current_state_name == "flee_combat":
+		if new_state_name == "gather" and _hunt_body_calls():
+			return false
 		if new_state_name == "wander" and (_flee_run_finished() or _flee_reached_home()):
 			return false
 		if new_state_name == "combat" and _flee_stands_for_village():
@@ -1046,6 +1049,19 @@ func _combat_target_is_living_body() -> bool:
 	if hp and bool(hp.get("is_dead")):
 		return false
 	return true
+
+
+func _hunt_body_calls() -> bool:
+	# The animal is dead. Flight from it does not keep him off the body. A living person still does.
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return false
+	if _combat_target_is_living_person():
+		return false
+	var claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+	if claim == null or not is_instance_valid(claim):
+		return false
+	var brain: Variant = claim.get_clan_brain() if claim.has_method("get_clan_brain") else null
+	return brain != null and brain.has_method("is_hunt_looting") and bool(brain.is_hunt_looting())
 
 
 func _combat_target_is_living_person() -> bool:

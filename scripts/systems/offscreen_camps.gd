@@ -2,6 +2,7 @@ extends Node
 ## Keeps an unloaded AI camp's claim, huts, and roster alive. Does not run a second production sim.
 ## Parked claims do not _process. This node advances at most a few brains per frame on the server.
 
+const HutSpecialtyScript = preload("res://scripts/buildings/hut_specialty.gd")
 const MAX_CAMPS_PER_FRAME := 2
 const PARKED_CHUNK_META := &"parked_chunk"
 
@@ -73,6 +74,7 @@ func park_claim(claim: Node, chunk: Vector2i) -> void:
 			continue
 		_ensure_hut_net_id(claim, building, slot)
 		slot += 1
+		HutSpecialtyScript.freeze_pen_for_sleep(building)
 		_reparent_keep_global(building, self)
 		building.visible = false
 		building.process_mode = Node.PROCESS_MODE_DISABLED
@@ -112,6 +114,7 @@ func restore_chunk(chunk: Vector2i, chunk_root: Node) -> bool:
 	for building in buildings:
 		if building == null or not is_instance_valid(building):
 			continue
+		HutSpecialtyScript.clear_pen_sleep(building)
 		_reparent_keep_global(building, chunk_root)
 		building.process_mode = Node.PROCESS_MODE_INHERIT
 		building.visible = true

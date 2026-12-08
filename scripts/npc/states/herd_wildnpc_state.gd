@@ -2,6 +2,7 @@ extends "res://scripts/npc/states/base_state.gd"
 
 # Preload PerceptionArea for herdable detection (AOP Phase 2)
 const PerceptionArea = preload("res://scripts/npc/components/perception_area.gd")
+const TrackingQueryScript = preload("res://scripts/systems/tracking_query.gd")
 
 # Herd Wild NPC State - Target-less, animal-authoritative
 # Cavemen/clansmen search for herdables. Animals attach via HerdInfluenceArea.
@@ -17,6 +18,9 @@ var search_center: Vector2 = Vector2.ZERO
 var last_exit_time: float = 0.0
 var search_start_time: float = 0.0  # When we entered herd_wildnpc (for min search duration)
 var _wife_seek_log_at: float = 0.0
+var _track_hold: Node2D = null
+var _track_repick_at: float = 0.0
+var _track_repick_wait: float = -1.0
 const DELIVERY_COOLDOWN_SEC: float = 28.0
 
 func _get_delivery_cooldown_sec() -> float:
@@ -27,6 +31,8 @@ func _get_delivery_cooldown_sec() -> float:
 
 const LEAD_WHEN_WITHIN: float = 120.0
 const WAIT_BEYOND: float = 150.0
+const STUCK_SEC: float = 8.0
+const STUCK_PROGRESS_PX: float = 12.0
 
 
 func _farthest_follower() -> Node2D:
@@ -42,6 +48,119 @@ func _farthest_follower() -> Node2D:
 			farthest = follower
 			farthest_dist = dist
 	return farthest
+
+
+func _follower_is_living(follower: Node) -> bool:
+	if follower == null or not is_instance_valid(follower):
+		return false
+	if follower.has_method("is_dead") and bool(follower.call("is_dead")):
+		return false
+	if follower.has_meta("is_corpse") and bool(follower.get_meta("is_corpse")):
+		return false
+	return true
+
+
+func _claim_radius(claim: Node) -> float:
+	var radius := 400.0
+	if claim.get("radius") != null:
+		radius = float(claim.get("radius"))
+	return radius
+
+
+func _drop_living_followers() -> void:
+	if not HerdManager:
+		return
+	for follower in HerdManager.get_herd(npc):
+		if _follower_is_living(follower) and follower.has_method("_clear_herd"):
+			follower._clear_herd("claim_gone")
+
+
+func _drop_dead_followers() -> void:
+	if not HerdManager:
+		return
+	for follower in HerdManager.get_herd(npc):
+		if follower == null or not is_instance_valid(follower):
+			continue
+		if _follower_is_living(follower):
+			continue
+		if follower.has_method("_clear_herd"):
+			follower._clear_herd("dead_follower")
+
+
+func _living_followers_outside(claim: Node) -> int:
+	if not HerdManager or claim == null:
+		return 0
+	var reach := _claim_radius(claim)
+	var outside := 0
+	for follower in HerdManager.get_herd(npc):
+		if not _follower_is_living(follower) or not (follower is Node2D):
+			continue
+		if (follower as Node2D).global_position.distance_to(claim.global_position) > reach:
+			outside += 1
+	return outside
+
+
+## Inside the claim, the animal joins before the herder lets go.
+## Anyone still outside, or still without a clan, keeps the lead.
+func _settle_followers_inside(claim: Node) -> int:
+	if not HerdManager or claim == null:
+		return 0
+	var reach := _claim_radius(claim)
+	var pending := 0
+	for follower in HerdManager.get_herd(npc):
+		if not _follower_is_living(follower) or not (follower is Node2D):
+			continue
+		var body := follower as Node2D
+		if body.global_position.distance_to(claim.global_position) > reach:
+			pending += 1
+			continue
+		var clan := ""
+		if follower.get("clan_name") != null:
+			clan = str(follower.get("clan_name")).strip_edges()
+		if clan == "" and follower.has_method("_try_join_clan_from_claim"):
+			follower._try_join_clan_from_claim()
+			if follower.get("clan_name") != null:
+				clan = str(follower.get("clan_name")).strip_edges()
+		if clan == "":
+			pending += 1
+	return pending
+
+
+func _drop_stuck_follower(claim: Node, now: float) -> void:
+	if not HerdManager:
+		return
+	var reach := _claim_radius(claim)
+	var farthest: Node2D = null
+	var farthest_gap := 0.0
+	for follower in HerdManager.get_herd(npc):
+		if not _follower_is_living(follower) or not (follower is Node2D):
+			continue
+		var gap: float = (follower as Node2D).global_position.distance_to(claim.global_position) - reach
+		if gap <= 0.0:
+			continue
+		if gap > farthest_gap:
+			farthest = follower as Node2D
+			farthest_gap = gap
+	if farthest == null:
+		npc.remove_meta("herd_stuck_id")
+		npc.remove_meta("herd_stuck_gap")
+		npc.remove_meta("herd_stuck_since")
+		return
+	var stuck_id := int(npc.get_meta("herd_stuck_id", 0))
+	var since := float(npc.get_meta("herd_stuck_since", now))
+	var last_gap := float(npc.get_meta("herd_stuck_gap", farthest_gap))
+	if stuck_id != farthest.get_instance_id() or farthest_gap < last_gap - STUCK_PROGRESS_PX:
+		npc.set_meta("herd_stuck_id", farthest.get_instance_id())
+		npc.set_meta("herd_stuck_gap", farthest_gap)
+		npc.set_meta("herd_stuck_since", now)
+		return
+	if now - since < STUCK_SEC:
+		return
+	if farthest.has_method("_clear_herd"):
+		farthest._clear_herd("stuck_outside")
+	npc.remove_meta("herd_stuck_id")
+	npc.remove_meta("herd_stuck_gap")
+	npc.remove_meta("herd_stuck_since")
 
 
 func _followers_ready_to_lead() -> bool:
@@ -76,6 +195,13 @@ func enter() -> void:
 		if "herd_max_no_target_time" in NPCConfig:
 			max_no_target_time = NPCConfig.herd_max_no_target_time as float
 	no_target_time = current_time
+	_track_hold = null
+	_track_repick_at = 0.0
+	_track_repick_wait = -1.0
+	if npc:
+		npc.remove_meta("herd_stuck_id")
+		npc.remove_meta("herd_stuck_gap")
+		npc.remove_meta("herd_stuck_since")
 	var land_claim = _get_land_claim(npc.get_clan_name() if npc else "")
 	if land_claim:
 		search_center = land_claim.global_position
@@ -103,6 +229,7 @@ func enter() -> void:
 		npc.steering_agent.set_target_position_immediate(land_claim.global_position)
 
 func exit() -> void:
+	_track_hold = null
 	_cancel_tasks_if_active()
 	var current_time: float = Time.get_ticks_msec() / 1000.0
 	last_exit_time = current_time
@@ -144,6 +271,36 @@ func exit() -> void:
 	if fsm:
 		fsm.evaluation_timer = 0.0
 
+func _track_repick_seconds() -> float:
+	if _track_repick_wait < 0.0:
+		var id := npc.get_instance_id() if npc else 0
+		_track_repick_wait = 1.0 + float(absi(id) % 51) / 100.0
+	return _track_repick_wait
+
+
+func _track_hold_good() -> bool:
+	if npc == null or _track_hold == null or not is_instance_valid(_track_hold):
+		return false
+	return TrackingQueryScript.hold_is_good(npc.global_position, _track_hold, true, npc)
+
+
+func _refresh_track_hold(now: float) -> void:
+	var good := _track_hold_good()
+	if good and now < _track_repick_at:
+		return
+	var found: Node = TrackingQueryScript.nearest_herdable(npc.global_position, npc)
+	var chosen: Node = TrackingQueryScript.choose_hold(_track_hold, found, good)
+	_track_hold = chosen as Node2D
+	_track_repick_at = now + _track_repick_seconds()
+
+
+func _steer_to_track_hold() -> void:
+	if npc == null or _track_hold == null or npc.steering_agent == null:
+		return
+	npc.steering_agent.set_speed_multiplier(1.0)
+	npc.steering_agent.set_target_position(_track_hold.global_position)
+
+
 func update(delta: float) -> void:
 	if not npc:
 		return
@@ -166,21 +323,32 @@ func update(delta: float) -> void:
 	var min_search_time: float = lerpf(5.0, 20.0, pressure)
 	var search_elapsed: float = current_time - search_start_time
 
-	# Exit to wander for deposit when inventory 50%+ or herded_count >= 2 and near claim
-	if npc.inventory and clan_name != "":
+	# A full bag deposits only after every living follower is inside the claim.
+	# The claim circle is the same circle that makes the animal join.
+	if not land_claim or not is_instance_valid(land_claim):
+		if herded_count > 0:
+			_drop_living_followers()
+	else:
+		_drop_dead_followers()
+		_drop_stuck_follower(land_claim, current_time)
+	var still_out := _settle_followers_inside(land_claim) if land_claim and is_instance_valid(land_claim) else 0
+	herded_count = npc.herded_count if "herded_count" in npc else 0
+	if npc.inventory and clan_name != "" and still_out == 0:
 		var used_slots: int = npc.inventory.get_used_slots() if npc.inventory.has_method("get_used_slots") else 0
 		var max_slots: int = npc.inventory.slot_count if npc.inventory else 10
 		var inv_full: bool = max_slots > 0 and float(used_slots) / float(max_slots) >= 0.5
-		var herd_deposit_trigger: bool = herded_count >= 2
-		var near_claim: bool = false
-		if land_claim:
-			var dist: float = npc.global_position.distance_to(land_claim.global_position)
-			near_claim = dist < 150.0
-		if inv_full or (herd_deposit_trigger and near_claim):
+		if inv_full:
 			npc.set_meta("moving_to_deposit", true)
 			npc.set_meta("is_depositing", true)
 			if fsm:
 				fsm.change_state("wander")
+			return
+
+	# A live track is a trail. Do not turn for home or give up while it is still good.
+	if herded_count == 0:
+		_refresh_track_hold(current_time)
+		if _track_hold_good():
+			_steer_to_track_hold()
 			return
 
 	# Return to claim when too far with no herd (only after min_search_time)
@@ -223,12 +391,9 @@ func update(delta: float) -> void:
 			npc.steering_agent.set_target_position(land_claim.global_position)
 		return
 
-	# Active seeking: women first, out to the full search range, else nearest sheep or goat.
+	# No held trail. The ray below is only for an empty country.
 	# 250px is only the influence circle that attaches her. A wife already in camp does not shorten the walk.
-	var detection_range: float = 1700.0
-	if NPCConfig and "herd_detection_range" in NPCConfig:
-		detection_range = NPCConfig.herd_detection_range as float
-	var target = _find_nearest_herdable_target(detection_range, detection_range)
+	var target: Node2D = _track_hold if _track_hold_good() else null
 	if current_time - _wife_seek_log_at >= 2.0:
 		_wife_seek_log_at = current_time
 		var pi_seek = npc.get_node_or_null("/root/PlaytestInstrumentor")
@@ -297,6 +462,8 @@ func _abort_empty_hands_chase(now: float) -> void:
 
 func can_enter() -> bool:
 	if not npc:
+		return false
+	if npc.has_meta("hunt_joined") and bool(npc.get_meta("hunt_joined")):
 		return false
 	# Ordered followers never herd wild animals — they follow the player
 	if npc.get("follow_is_ordered"):
@@ -462,11 +629,8 @@ func get_priority() -> float:
 	# No herd: check for valid target; if target CLOSE use woman/base priority
 	# If target is FAR (>500px), use searching priority
 	# If NO target at all: use no_target priority (below gather) so cavemen GATHER instead of walking empty rays
-	var detection_range: float = 1700.0
-	if NPCConfig and "herd_detection_range" in NPCConfig:
-		detection_range = NPCConfig.herd_detection_range as float
 	const CLOSE_TARGET_RANGE: float = 500.0  # Within this: high priority (go herd). Beyond: low (gather)
-	var target = _find_nearest_herdable_target(detection_range, detection_range)
+	var target: Node = TrackingQueryScript.nearest_herdable(npc.global_position, npc)
 	if target and is_instance_valid(target):
 		var d: float = npc.global_position.distance_to(target.global_position)
 		if d <= CLOSE_TARGET_RANGE:

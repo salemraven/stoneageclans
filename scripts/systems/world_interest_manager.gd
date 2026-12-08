@@ -112,6 +112,16 @@ func get_stream_centers_for_main(main: Node) -> Array[Vector2]:
 	if mp.has_multiplayer_peer() and mp.is_server():
 		return get_player_centers(main)
 	var local := get_primary_stream_position(main)
+	var centers: Array[Vector2] = []
 	if local != Vector2.ZERO:
-		return [local]
-	return []
+		centers.append(local)
+	for claim in main.get_tree().get_nodes_in_group("land_claims"):
+		if not is_instance_valid(claim) or not claim.has_method("get_clan_brain"):
+			continue
+		var brain: Variant = claim.get_clan_brain()
+		if brain == null or not brain.has_method("hunt_stream_centers"):
+			continue
+		for p in brain.call("hunt_stream_centers") as Array:
+			if p is Vector2 and p not in centers:
+				centers.append(p as Vector2)
+	return centers

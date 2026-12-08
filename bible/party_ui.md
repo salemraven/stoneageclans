@@ -56,6 +56,23 @@ These are the stance sets already used under **PEACE / AGRO / HUNT**. The first 
 
 ---
 
+## Horn vs clan plan desk (December 2026 lock)
+
+**H** is not enough for full strategic control — and it should stay important for **getting clansmen to the leader** in the field.
+
+| System | Role |
+|--------|------|
+| **Horn** | **Who** rallies, **how** they form (Follow / Raid / Hunt + stances + Break). |
+| **[Clan plan desk](clan_plan_desk.md)** at **Tier 2 flag only** | **What** the expedition is for: prey species in AoH, neighbor claim, raid goal (TAKE HERD / TAKE GOODS / ATTACK MEN / BURN FLAG), clan hunt/raid XP. |
+
+**Nomads (campfire)** do not open the desk — horn + right-click + walk-and-lead only. See [nomad.md](nomad.md).
+
+**Play loop:** Plan at the flag → blow **H** to gather → pick stance circle → **Break** sends them home. Cancelling an active hunt expedition is still **Break**, not **H**.
+
+Desk does **not** replace the horn. Stockpile (**I**) stays economy + build, not the war room. Menu list: [menu_map.md](menu_map.md).
+
+---
+
 ## Before the circle — formation fixes
 
 Do these with the bottom-left bar. Do not build the horn menu until a walk-through of Follow, Guard, Attack, Stalk, Arc, Hide, and Ambush holds.

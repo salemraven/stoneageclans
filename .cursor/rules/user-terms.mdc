@@ -1,0 +1,35 @@
+---
+description: Use only the user's names for things. Do not invent a synonym.
+alwaysApply: true
+---
+
+# Use only the user's terms
+
+The user names the things in this game. Those are the only names. A new word sounds like a new feature.
+
+## Where the names are
+
+- The words the user used in the conversation.
+- `bible/game_dictionary.md`.
+- The other files in `bible/` when the dictionary points at them.
+
+If a name is not in one of those places, do not use it. Look it up, or ask what they call it.
+
+## Do
+
+- Use their word, even when another word seems clearer.
+- When code uses a different identifier, say their word to them. Leave the code name in code.
+- If the dictionary has two names, use the one they used for this thing. Do not stretch a name onto something else. What a clansman is carrying is his **inventory**. He puts it in the **land claim's building inventory**. The **flag** is the land claim, not that inventory.
+
+## Do not
+
+- Invent a noun, a synonym, or a softer label for something they already named.
+- Put a new game word into chat, into comments, or into `bible/` unless they asked for that word.
+
+Names they have already corrected:
+
+- **Flag**, not totem, marker, or pole.
+- **Hunting party**, not band.
+- A **caveman** is he.
+- **Inventory** for what a clansman carries. Not a bag.
+- He puts that into the **land claim's building inventory**. Not into the flag.

@@ -9,6 +9,8 @@ const WeaponOverlayCombat = preload("res://scripts/systems/weapon_overlay_combat
 const ThrowHitResolver = preload("res://scripts/combat/throw_hit_resolver.gd")
 const PlayerPartyHunt = preload("res://scripts/systems/player_party_hunt.gd")
 const CombatStance = preload("res://scripts/systems/combat_stance.gd")
+const WeaponUse = preload("res://scripts/combat/weapon_use.gd")
+const HuntStyleScript = preload("res://scripts/ai/hunt_style.gd")
 
 # Combat State - NPCs attack enemies when agro_meter >= 70
 # Agro meter increases when attacked, decreases over time when not in combat
@@ -212,11 +214,14 @@ func update(_delta: float) -> void:
 			fsm.force_evaluation()
 		return
 	if not combat_target:
-		if npc.has_method("leave_combat_lost_target"):
-			npc.leave_combat_lost_target()
-		elif fsm and fsm.has_method("force_evaluation"):
-			fsm.force_evaluation()
-		return
+		var kept: Node2D = _retake_hunt_prey()
+		if kept == null:
+			if npc.has_method("leave_combat_lost_target"):
+				npc.leave_combat_lost_target()
+			elif fsm and fsm.has_method("force_evaluation"):
+				fsm.force_evaluation()
+			return
+		combat_target = kept
 
 	var now_sec_f: float = Time.get_ticks_msec() / 1000.0
 	var flee_iv: float = 1.5
@@ -307,7 +312,8 @@ func update(_delta: float) -> void:
 			max_chase = 200.0
 		elif mode_leash == "ATTACK":
 			max_chase = 400.0
-		if dist_from_leader > max_chase:
+		var hunt_closes: bool = bool(npc.get_meta("hunt_joined", false)) and combat_target != null and WeaponUse.will_step_in(npc, combat_target)
+		if dist_from_leader > max_chase and not hunt_closes:
 			var pi_lb: Node = npc.get_node_or_null("/root/PlaytestInstrumentor")
 			if pi_lb and pi_lb.is_enabled():
 				pi_lb.clansman_leash_break(str(npc.get("npc_name")), mode_leash, dist_from_leader, max_chase)
@@ -391,6 +397,9 @@ func update(_delta: float) -> void:
 		_try_ranged_throw(combat_comp, distance, optimal_attack_range)
 		return
 	if _try_ranged_throw(combat_comp, distance, optimal_attack_range):
+		return
+	if not WeaponUse.will_step_in(npc, combat_target):
+		_hold_spear_band(combat_target, distance)
 		return
 	if _npc_throw_ammo_type() == ResourceData.ResourceType.NONE and is_attack_target_alive(combat_target):
 		_note_melee_step()
@@ -587,6 +596,27 @@ func _target_display_name(t: Node2D) -> String:
 		return "Player"
 	return "unknown"
 
+func _retake_hunt_prey() -> Node2D:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return null
+	if not npc.has_method("get_my_land_claim"):
+		return null
+	var claim: Node = npc.get_my_land_claim()
+	if claim == null or not claim.has_method("get_clan_brain"):
+		return null
+	var brain: Variant = claim.get_clan_brain()
+	if brain == null or not brain.has_method("hunt_live_prey"):
+		return null
+	var prey: Variant = brain.hunt_live_prey()
+	if not (prey is Node2D) or not is_instance_valid(prey):
+		return null
+	if npc.has_method("assign_combat_target_node"):
+		npc.assign_combat_target_node(prey as Node2D)
+	else:
+		npc.set("combat_target", prey)
+	return prey as Node2D
+
+
 func _is_target_still_valid(t: Node2D) -> bool:
 	if not is_attack_target_alive(t):
 		return false
@@ -659,9 +689,16 @@ func can_enter() -> bool:
 	if npc.has_method("is_fight_over_latched") and npc.is_fight_over_latched():
 		return false
 	if FightFlight.ordered_mode(npc) == "FOLLOW":
+		# Until the throw, the brain walks him behind the leader. The deer is not his fight yet.
+		if bool(npc.get_meta("hunt_joined", false)) and not bool(npc.get_meta("hunt_volley_open", false)):
+			return false
 		var held = npc.get("combat_target")
 		if held != null and is_instance_valid(held) and _is_target_still_valid(held):
 			combat_target = held as Node2D
+			return true
+		var hunt_prey: Node2D = _retake_hunt_prey()
+		if hunt_prey != null:
+			combat_target = hunt_prey
 			return true
 		return false
 	# If combat_target already set (e.g. intrusion → player), validate it first
@@ -1035,9 +1072,7 @@ func pose_label() -> String:
 
 
 func _npc_has_spare_ranged() -> bool:
-	if _npc_item_count(ResourceData.ResourceType.SPEAR) > 1:
-		return true
-	return _npc_item_count(ResourceData.ResourceType.STONE) > 0
+	return _npc_throw_ammo_type() != ResourceData.ResourceType.NONE
 
 
 func _npc_active_throw_range() -> float:
@@ -1045,11 +1080,7 @@ func _npc_active_throw_range() -> float:
 
 
 func _npc_throw_ammo_type() -> ResourceData.ResourceType:
-	if _npc_item_count(ResourceData.ResourceType.SPEAR) > 1:
-		return ResourceData.ResourceType.SPEAR
-	if _npc_item_count(ResourceData.ResourceType.STONE) > 0:
-		return ResourceData.ResourceType.STONE
-	return ResourceData.ResourceType.NONE
+	return WeaponUse.throw_ammo(_npc_item_count(ResourceData.ResourceType.SPEAR), _npc_item_count(ResourceData.ResourceType.STONE))
 
 
 func _npc_stone_count() -> int:
@@ -1083,6 +1114,50 @@ func _party_ranged_ratio() -> float:
 	return 0.5
 
 
+func _clear_spear_aim() -> void:
+	if npc and npc.has_meta("spear_aim_since"):
+		npc.remove_meta("spear_aim_since")
+
+
+func _spear_aim_ready() -> bool:
+	if npc == null:
+		return true
+	var now_s: float = Time.get_ticks_msec() / 1000.0
+	if not npc.has_meta("spear_aim_since"):
+		npc.set_meta("spear_aim_since", now_s)
+		_hunt_combat_row("hunt_aim", {"need_sec": snapped(WeaponUse.aim_wait_sec(npc.get_instance_id()), 0.01)})
+		return false
+	var waited: float = now_s - float(npc.get_meta("spear_aim_since"))
+	return waited >= WeaponUse.aim_wait_sec(npc.get_instance_id())
+
+
+func _hold_spear_band(target: Node2D, distance: float) -> void:
+	if npc == null or target == null:
+		return
+	_clear_spear_aim()
+	WeaponOverlayCombat.set_throw_stance(npc, false)
+	if not npc.has_meta("hunt_hold_logged"):
+		npc.set_meta("hunt_hold_logged", true)
+		_hunt_combat_row("hunt_hold", {
+			"bravery": snapped(WeaponUse.bravery_of(npc), 0.01),
+			"dist": snapped(distance, 1.0),
+		})
+	if npc.steering_agent == null:
+		return
+	var band: float = ThrowHitResolver.SPEAR_RANGE_PX * 0.92
+	if distance < band:
+		var away: Vector2 = npc.global_position - target.global_position
+		if away.length_squared() < 0.01:
+			away = Vector2.RIGHT
+		else:
+			away = away.normalized()
+		if npc.steering_agent.has_method("retarget_seek"):
+			npc.steering_agent.retarget_seek(target.global_position + away * band)
+		return
+	if npc.steering_agent.has_method("hold_still"):
+		npc.steering_agent.hold_still()
+
+
 func _try_ranged_throw(combat_comp: CombatComponent, distance: float, melee_range: float) -> bool:
 	if combat_comp == null or combat_target == null or not is_instance_valid(combat_target):
 		return false
@@ -1098,20 +1173,31 @@ func _try_ranged_throw(combat_comp: CombatComponent, distance: float, melee_rang
 	if to_t.length_squared() < 0.0001:
 		to_t = Vector2.RIGHT
 	var aim: Vector2 = to_t.normalized()
-	if distance > throw_range:
+	var hunt_deer: bool = bool(npc.get_meta("hunt_joined", false)) and str(combat_target.get("npc_type")) == "deer"
+	var can_loose: bool = WeaponUse.in_aim_band(distance, throw_range)
+	if hunt_deer and distance <= throw_range and distance > melee_range:
+		can_loose = true
+	if not can_loose:
+		var keep_aim: bool = hunt_deer and HuntStyleScript.aim_holds_past_range(distance, throw_range, npc.has_meta("spear_aim_since"))
+		if npc.has_meta("spear_aim_since") and not keep_aim:
+			_hunt_combat_row("hunt_aim_clear", {"dist": snapped(distance, 1.0), "range": snapped(throw_range, 1.0)})
+		if not keep_aim:
+			_clear_spear_aim()
 		npc.remove_meta("ranged_hold_since")
 		if npc.steering_agent and npc.steering_agent.has_method("retarget_seek"):
-			npc.steering_agent.retarget_seek(combat_target.global_position)
-		return true
-	if distance < throw_range * 0.85:
-		npc.remove_meta("ranged_hold_since")
-		if npc.steering_agent and npc.steering_agent.has_method("retarget_seek"):
-			npc.steering_agent.retarget_seek(combat_target.global_position + (-aim) * (throw_range * 0.92))
+			if distance > throw_range:
+				npc.steering_agent.retarget_seek(combat_target.global_position)
+			else:
+				npc.steering_agent.retarget_seek(combat_target.global_position + (-aim) * (throw_range * 0.92))
 		return true
 	if combat_comp.state == CombatComponent.CombatState.WINDUP or combat_comp.state == CombatComponent.CombatState.RECOVERY:
 		return true
 	if npc.steering_agent and npc.steering_agent.has_method("hold_still"):
 		npc.steering_agent.hold_still()
+	if _hunt_volley_holding():
+		return true
+	if WeaponUse.uses_aim(ammo) and not _spear_aim_ready():
+		return true
 	var now_ms: int = Time.get_ticks_msec()
 	var threw: bool = false
 	if combat_comp.state == CombatComponent.CombatState.READY:
@@ -1132,6 +1218,7 @@ func _try_ranged_throw(combat_comp: CombatComponent, distance: float, melee_rang
 			combat_comp.request_attack(combat_target)
 			threw = true
 	if threw:
+		_clear_spear_aim()
 		npc.remove_meta("ranged_hold_since")
 		return true
 	var now_s: float = now_ms / 1000.0
@@ -1144,6 +1231,14 @@ func _try_ranged_throw(combat_comp: CombatComponent, distance: float, melee_rang
 	return true
 
 
+func _hunt_volley_holding() -> bool:
+	if npc == null or not bool(npc.get_meta("hunt_joined", false)):
+		return false
+	if combat_target == null or str(combat_target.get("npc_type")) != "deer":
+		return false
+	return not bool(npc.get_meta("hunt_volley_open", false))
+
+
 func _strike_in_progress() -> bool:
 	if npc == null:
 		return false
@@ -1153,12 +1248,35 @@ func _strike_in_progress() -> bool:
 	return combat_comp.state == CombatComponent.CombatState.WINDUP or combat_comp.state == CombatComponent.CombatState.RECOVERY
 
 
+func _hunt_combat_row(evt: String, extra: Dictionary) -> void:
+	if npc == null or not npc.has_meta("hunt_joined") or not bool(npc.get_meta("hunt_joined")):
+		return
+	extra["npc"] = str(npc.get("npc_name"))
+	extra["evt"] = evt
+	print("HUNT_DATA %s" % JSON.stringify(extra))
+	var tree: SceneTree = npc.get_tree()
+	if tree == null:
+		return
+	var pi: Node = tree.root.get_node_or_null("PlaytestInstrumentor")
+	if pi and pi.is_enabled() and pi.has_method("log_event"):
+		pi.log_event(evt, extra)
+
+
 func _note_throw_release(ammo: ResourceData.ResourceType) -> void:
 	var kind := "stone"
 	if ammo == ResourceData.ResourceType.SPEAR:
 		kind = "spear"
 	var target_name := _target_display_name(combat_target)
-	print("NPC_THROW name=%s ammo=%s target=%s" % [str(npc.get("npc_name")), kind, target_name])
+	var aim_sec := -1.0
+	if npc.has_meta("spear_aim_since"):
+		aim_sec = (Time.get_ticks_msec() / 1000.0) - float(npc.get_meta("spear_aim_since"))
+	if bool(npc.get_meta("hunt_joined", false)):
+		npc.set_meta("hunt_loosed", true)
+	print("NPC_THROW name=%s ammo=%s target=%s aim_sec=%.2f" % [str(npc.get("npc_name")), kind, target_name, aim_sec])
+	var dist := -1.0
+	if combat_target is Node2D and npc is Node2D:
+		dist = npc.global_position.distance_to((combat_target as Node2D).global_position)
+	_hunt_combat_row("hunt_throw", {"ammo": kind, "target": target_name, "aim_sec": snapped(aim_sec, 0.01), "dist": snapped(dist, 1.0)})
 
 
 func _note_melee_step() -> void:
@@ -1170,6 +1288,14 @@ func _note_melee_step() -> void:
 		return
 	npc.set_meta("npc_melee_logged", true)
 	print("NPC_MELEE name=%s target=%s" % [str(npc.get("npc_name")), _target_display_name(combat_target)])
+	var thrust_dist := -1.0
+	if combat_target is Node2D and npc is Node2D:
+		thrust_dist = npc.global_position.distance_to((combat_target as Node2D).global_position)
+	_hunt_combat_row("hunt_thrust", {
+		"target": _target_display_name(combat_target),
+		"bravery": snapped(WeaponUse.bravery_of(npc), 0.01),
+		"dist": snapped(thrust_dist, 1.0),
+	})
 
 
 func _hold_volley_target() -> void:
@@ -1182,6 +1308,9 @@ func _hold_volley_target() -> void:
 	if npc.has_meta("volley_attacker"):
 		npc.remove_meta("volley_attacker")
 	if not _npc_has_spare_ranged():
+		var held_prey: Node = _volley_meta_node("volley_prey")
+		if held_prey != null and WeaponUse.will_step_in(npc, held_prey):
+			_assign_combat_target(held_prey as Node2D)
 		return
 	var prey: Node = _volley_meta_node("volley_prey")
 	if prey != null and _volley_body_alive(prey):

@@ -25,6 +25,7 @@ func _run() -> void:
 	_test_skip_when_not_starving()
 	_test_skip_when_pantry_has_food()
 	_test_slaughter_owned_sheep()
+	_test_skip_player_owned()
 	_summary()
 	quit(0 if _failed == 0 else 1)
 
@@ -70,6 +71,24 @@ func _test_slaughter_owned_sheep() -> void:
 		_pass("slaughter owned sheep adds meat", "meat=%d" % meat)
 	else:
 		_fail("slaughter owned sheep adds meat", "ev=%s meat=%d" % [ev, meat])
+	claim.queue_free()
+
+
+func _test_skip_player_owned() -> void:
+	var claim := _make_claim("SLAU_P")
+	claim.player_owned = true
+	var inv: InventoryData = claim.inventory
+	var sheep := Node2D.new()
+	sheep.set_script(load("res://tools/test_abstract_slaughter_livestock_stub.gd"))
+	sheep.set("clan_name", "SLAU_P")
+	sheep.add_to_group("npcs")
+	sheep.global_position = claim.global_position + Vector2(20, 0)
+	current_scene.add_child(sheep)
+	var ev: Dictionary = AbstractSlaughterScript.slaughter_for_claim(claim, true, {"hunted": false}, inv)
+	if str(ev.get("skip_reason")) == "player_owned" and not bool(ev.get("slaughtered")):
+		_pass("skip player owned claim")
+	else:
+		_fail("skip player owned claim", str(ev))
 	claim.queue_free()
 
 

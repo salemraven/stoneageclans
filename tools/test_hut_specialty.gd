@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_old_buildings()
 	_test_enums()
 	_test_art()
+	_test_pen()
 	print("HUT_SPECIALTY_TEST passed=%d failed=%d" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -326,16 +327,96 @@ func _test_art() -> void:
 		"oven": "oven hut.png",
 		"weaver": "wool hut.png",
 		"rack": "leather hut.png",
-		"crop": "farm hut.png",
+		"crop": "",
+		"pen": "pen.png",
 	}
 	for kind in expected.keys():
 		var art := HutSpecialtyScript.art_path(str(kind))
 		var art_tex := HutSpecialtyScript.load_texture(art)
 		var label: String = "specialty art %s" % str(kind if str(kind) != "" else "living")
-		if art != HutSpecialtyScript.ART_FALLBACK and art.ends_with(str(expected[kind])) and art_tex != null and float(art_tex.get_height()) > fallback_height:
+		var want := str(expected[kind])
+		if want == "":
+			if art == HutSpecialtyScript.ART_FALLBACK and art_tex != null:
+				_pass(label)
+			else:
+				_fail(label, art)
+		elif art != HutSpecialtyScript.ART_FALLBACK and art.ends_with(want) and art_tex != null and float(art_tex.get_height()) > fallback_height:
 			_pass(label)
 		else:
 			_fail(label, art)
+
+
+func _test_pen() -> void:
+	var hut := _pen_hut()
+	var woman := _body("woman")
+	hut.woman_slots[0] = woman
+	hut.animal_slots[0] = _body("sheep")
+	hut.animal_slots[1] = _body("sheep")
+	hut.animal_slots[2] = _body("goat")
+	var needed := HutSpecialtyScript.craft_time("pen")
+	if HutSpecialtyScript.advance(hut, needed, true) and hut.inventory.get_count(ResourceData.ResourceType.WOOL) == 2 and hut.inventory.get_count(ResourceData.ResourceType.MILK) == 1:
+		_pass("pen pays 2 wool and 1 milk")
+	else:
+		_fail("pen pays 2 wool and 1 milk", "wool=%d milk=%d" % [hut.inventory.get_count(ResourceData.ResourceType.WOOL), hut.inventory.get_count(ResourceData.ResourceType.MILK)])
+	var idle := _pen_hut()
+	idle.animal_slots[0] = _body("sheep")
+	if not HutSpecialtyScript.advance(idle, needed, true) and float(idle.hut_craft_timer) == 0.0:
+		_pass("pen waits for a woman")
+	else:
+		_fail("pen waits for a woman", str(idle.hut_craft_timer))
+	var empty := _pen_hut()
+	empty.woman_slots[0] = _body("woman")
+	if not HutSpecialtyScript.advance(empty, needed, true) and float(empty.hut_craft_timer) == 0.0:
+		_pass("pen waits for animals")
+	else:
+		_fail("pen waits for animals", str(empty.hut_craft_timer))
+	var blocked := _pen_hut()
+	blocked.woman_slots[0] = _body("woman")
+	blocked.animal_slots[0] = _body("sheep")
+	blocked.animal_slots[1] = _body("goat")
+	for i in blocked.inventory.slot_count:
+		blocked.inventory.set_slot(i, {"type": ResourceData.ResourceType.WOOD, "count": blocked.inventory.max_stack})
+	if not HutSpecialtyScript.advance(blocked, needed, true) and is_equal_approx(float(blocked.hut_craft_timer), needed) and blocked.inventory.get_count(ResourceData.ResourceType.WOOL) == 0 and blocked.inventory.get_count(ResourceData.ResourceType.MILK) == 0:
+		_pass("full pen hut holds the timer")
+	else:
+		_fail("full pen hut holds the timer", "timer=%s wool=%d" % [blocked.hut_craft_timer, blocked.inventory.get_count(ResourceData.ResourceType.WOOL)])
+	var mixed := _pen_hut()
+	mixed.animal_slots[0] = _body("sheep")
+	mixed.animal_slots[1] = _body("goat")
+	var expected_daily := mixed.sheep_daily_calories() + mixed.goat_daily_calories()
+	if mixed.animal_daily_calorie_drain() == expected_daily and mixed.goat_daily_calories() != mixed.sheep_daily_calories():
+		_pass("pen charges a sheep and a goat their own rations")
+	else:
+		_fail("pen charges a sheep and a goat their own rations", "drain=%d expected=%d" % [mixed.animal_daily_calorie_drain(), expected_daily])
+	var asleep := _pen_hut()
+	asleep.woman_slots[0] = _body("woman")
+	asleep.animal_slots[0] = _body("sheep")
+	asleep.animal_slots[1] = _body("goat")
+	HutSpecialtyScript.freeze_pen_for_sleep(asleep)
+	asleep.woman_slots[0] = null
+	asleep.animal_slots[0] = null
+	asleep.animal_slots[1] = null
+	if HutSpecialtyScript.advance(asleep, needed, false) and asleep.inventory.get_count(ResourceData.ResourceType.WOOL) == 1 and asleep.inventory.get_count(ResourceData.ResourceType.MILK) == 1:
+		_pass("parked pen still pays wool and milk")
+	else:
+		_fail("parked pen still pays wool and milk", "wool=%d milk=%d" % [asleep.inventory.get_count(ResourceData.ResourceType.WOOL), asleep.inventory.get_count(ResourceData.ResourceType.MILK)])
+
+
+func _pen_hut() -> BuildingBase:
+	var hut := _hut()
+	hut.hut_specialty = "pen"
+	hut._init_slots()
+	return hut
+
+
+func _body(kind: String) -> Node:
+	var body := PenBody.new()
+	body.npc_type = kind
+	return body
+
+
+class PenBody extends Node:
+	var npc_type: String = ""
 
 
 func _pass(name: String) -> void:

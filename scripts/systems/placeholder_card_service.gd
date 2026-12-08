@@ -1272,7 +1272,7 @@ func _tick_crouch_mannequin(entity: Node, delta: float, moving: bool) -> void:
 	entity.set("_card_bounce_time", bounce_time)
 	entity.set("_card_bounce_moving", moving)
 	var overlay: Sprite2D = sprite.get_node_or_null("WeaponOverlay") as Sprite2D
-	if overlay:
+	if overlay and not bool(entity.get_meta("hunt_joined", false)):
 		overlay.visible = false
 
 

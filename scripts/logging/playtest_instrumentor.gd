@@ -27,6 +27,7 @@ var _combat_started_count: int = 0  # For invariant check
 var _friendly_fire_instrumented_hits: int = 0  # combat_hit where target is ally (should stay 0 if pipeline is correct)
 var _party_test: bool = false  # --party-test: same capture profile as agro, tag session for party validation
 var _phase7_console: bool = false  # Echo Phase 7 settlement rows to console for manual walk-away tests
+var _hunt_watch: bool = false
 
 func _ready() -> void:
 	if OS.get_name() == "Web":
@@ -90,6 +91,9 @@ func _ready() -> void:
 		_enabled = true
 		_raid_test = true
 		_snapshot_interval = 2.0  # Raid test: snapshots every 2s
+	if "--hunt-watch" in args:
+		_enabled = true
+		_hunt_watch = true
 	if _enabled:
 		_start()
 	if "--playtest-capture" in args or "--herd-capture" in args:
@@ -170,6 +174,11 @@ func _start() -> void:
 			session["agro_combat_test"] = true
 		if _raid_test:
 			session["raid_test"] = true
+		if _hunt_watch:
+			session["hunt_watch"] = true
+			var watch_at: int = ua.find("--hunt-watch")
+			if watch_at >= 0 and watch_at + 1 < ua.size():
+				session["hunt_watch_style"] = str(ua[watch_at + 1])
 		if _playtest_2min or _playtest_4min or _playtest_5min or _playtest_10min or _playtest_30min:
 			session["playtest_2min"] = true
 		if _playtest_4min:
@@ -660,6 +669,51 @@ func deposit_completed(npc_name: String, clan_name: String, items: Dictionary, t
 		obj["type"] = npc_type
 	_write(obj)
 
+
+func claim_food_inventory_add(
+	clan_name: String,
+	source: String,
+	resource_type: int,
+	amount: int,
+	totals: Dictionary,
+	extra: Dictionary = {},
+	player_owned: bool = false
+) -> void:
+	if not _enabled:
+		return
+	var obj: Dictionary = {
+		"evt": "claim_food_inventory_add",
+		"clan": clan_name,
+		"source": source,
+		"resource_type": resource_type,
+		"resource": ResourceData.get_resource_name(resource_type as ResourceData.ResourceType),
+		"amount": amount,
+		"pantry": totals,
+		"player_owned": player_owned,
+	}
+	for k in extra:
+		obj[k] = extra[k]
+	_write(obj)
+
+
+func claim_food_pantry_snapshot(
+	clan_name: String,
+	reason: String,
+	totals: Dictionary,
+	by_source: Dictionary,
+	player_owned: bool = false
+) -> void:
+	if not _enabled:
+		return
+	_write({
+		"evt": "claim_food_pantry_snapshot",
+		"clan": clan_name,
+		"reason": reason,
+		"pantry": totals,
+		"by_source": by_source,
+		"player_owned": player_owned,
+	})
+
 func deposit_failed(npc_name: String, clan_name: String, reason: String, resource_type: int = -1, amount: int = 0) -> void:
 	var obj: Dictionary = {
 		"evt": "deposit_failed",
@@ -989,6 +1043,15 @@ func settlement_slaughter_completed(
 		"meat": meat,
 		"hide": hide,
 		"bone": bone,
+	})
+
+
+func livestock_slaughtered(clan_name: String, animal_type: String, animal_name: String) -> void:
+	_write({
+		"evt": "livestock_slaughtered",
+		"clan": clan_name,
+		"animal_type": animal_type,
+		"animal_name": animal_name,
 	})
 
 
@@ -1818,6 +1881,8 @@ func _process(_delta: float) -> void:
 	var now = Time.get_ticks_msec() / 1000.0
 	if now - _last_snapshot_time >= _snapshot_interval:
 		_last_snapshot_time = now
+		if _hunt_watch:
+			return
 		_capture_snapshot()
 		_capture_repro_health()
 

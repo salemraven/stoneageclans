@@ -1,48 +1,69 @@
-# Stone Age Clans — daily workflow
+# Stone Age Clans — one project
 
-**One game · one folder · open `stoneageclans.code-workspace`**
+**One game · one repo · one Cursor workspace · display name: Stone Age Clans**
 
-## Open this every session
+Everything for this game lives in **this folder** (`project.godot` here). Git remote: **`salemraven/stoneageclans`**. No second multi-root, no duplicate “soc planning” workspace.
 
-`File → Open Workspace from File…` → **`stoneageclans.code-workspace`** (repo root).
+---
 
-Agents home → **Workspaces → stoneageclans** → **Open in IDE** works too.
+## Open every session (pick one)
 
-Do **not** use the old `soc planning` + clans multi-root (`backups/cursor_archived/`). Ignore unrelated **Projects** in the Agents sidebar unless you started one on purpose.
+1. **IDE (best):** `File → Open Workspace from File…` → **`stoneageclans.code-workspace`**
+2. **Agents sidebar:** **Workspaces** → **Stone Age Clans** (or `stoneageclans.code-workspace`) → **Open in IDE**
 
-Old chats (bible / npc / dev): **Search** in Agents or **history** in IDE — they were not renamed to Workspaces.
+New work = **new chat** in that same window. You do **not** need “New workspace” for bible vs hunt vs npc topics.
 
-## Default: local Cursor IDE (not Cloud)
+### If the sidebar looks duplicated
 
-Develop on **your machine** with **Cursor desktop** and **Godot**. Use Chat/Composer in that IDE window for coding and playtests.
+- Group by **Workspaces** (not “repository”).
+- Right‑click the header → **Edit workspace** → name **`Stone Age Clans`** → Save.
+- Ignore or remove stray **Projects** you did not start on purpose (cloud/long‑running; not daily Godot).
 
-**Do not** use Cloud Agents or the browser Agents UI for routine Godot work unless you **explicitly** want a cloud run.
+Old threads are still under this workspace — use **Search** in Agents.
 
-## Design canon
+**Do not** open `backups/cursor_archived/soc-planning-stoneageclans-workspace.code-workspace`.
 
-- **Locks:** `bible/director_locks_2026_10.md` §1–§19 on **`main`**
-- **Hunt:** `bible/hunting.md`
-- **Player war band (planned):** `bible/party_ui.md` + locks §15, §17, §19
-- **AI raids:** `bible/raid.md` + locks §3, §4, §11
+---
 
-`Code: pending` = agreed in bible, not necessarily in Godot yet.
+## Daily work
+
+- **Cursor desktop + Godot** on your machine. Chat/Composer in the IDE.
+- **Cloud Agents** only when you explicitly want a remote run — not the default.
+
+---
+
+## Design canon (on `main`)
+
+| Topic | Where |
+|--------|--------|
+| Locks §1–§19 | `bible/director_locks_2026_10.md` |
+| Hunt | `bible/hunting.md` |
+| Player war band (planned) | `bible/party_ui.md` + locks §15, §17, §19 |
+| AI raids | `bible/raid.md` + locks §3, §4, §11 |
+
+`Code: pending` in the locks = agreed in bible, not necessarily in Godot yet.
+
+---
 
 ## Godot
 
-- Root = folder with **`project.godot`**
-- **Mac:** `/Applications/Godot.app` or `GODOT` on PATH
-- **Windows:** `tools/godot/godot.cmd`
-- Agents run headless playtests when possible — see `.cursor/rules/godot-agent-godot-control.mdc`
+- **Mac:** `/Applications/Godot.app` or `GODOT` on PATH  
+- **Windows:** `tools/godot/godot.cmd`  
+- Agents run headless checks when they change shared systems — see `.cursor/rules/godot-agent-godot-control.mdc`
+
+---
 
 ## Git
 
-`git pull origin main` before starting. Feature branches `cursor/<name>-c09a` for cloud handoffs. Commit bible + code together when one logical change.
+```bash
+git pull origin main
+```
 
-## Cloud / grill only when intentional
+Commit bible + code together when they are one logical change. Cloud handoffs: branch `cursor/<short-name>-2735`.
 
-- **Grill-me:** `.cursor/skills/grill-me-director/SKILL.md` (local preferred)
-- Cloud OK for long doc passes or CI you started on purpose — **not** default for hunt/raid/Party UI implementation
+---
 
-## Windows PC
+## Grill / Windows PC
 
-Clone/pull this repo, open the same **`stoneageclans.code-workspace`**, local Godot + Cursor IDE.
+- **Grill-me:** `.cursor/skills/grill-me-director/SKILL.md`
+- **Windows:** clone/pull this repo, open the same **`stoneageclans.code-workspace`**, local Godot + Cursor.

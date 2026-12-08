@@ -1,8 +1,9 @@
 # Stone Age Clans — UI Guide
 
 **Status:** Living canon  
-**Last updated:** September 2026  
-**Owns:** look, layout, keys, and **drag-and-drop** for every in-game menu.
+**Last updated:** December 2026  
+**Owns:** look, layout, keys, and **drag-and-drop** for every in-game menu.  
+**Menu inventory:** [menu_map.md](menu_map.md). **Flag plan desk:** [clan_plan_desk.md](clan_plan_desk.md).
 
 Slot **counts** (how many bag slots, land-claim slots, max stack) live in code (`BalanceConfig`, building scripts). This file owns **how it looks** and **how you move things**.
 
@@ -47,7 +48,7 @@ Shared tokens live in `scripts/ui/ui_theme.gd` (optional override: `ui/design_to
 
 Not a Minecraft grid. Last UI pass locked the list.
 
-**Panel sizes (code today):** player bag **320×360**. Land-claim / building stockpile **400×540** (wider so counts fit). Inner pad **12px** on the claim. Default: claim to the **left** of the bag, **16px** gap.
+**Panel sizes (code today):** player bag **320×408**. Land-claim / building stockpile **400×540** (wider so counts fit). Inner pad **12px** on the claim. Default: claim to the **left** of the bag, **16px** gap.
 
 ---
 
@@ -90,6 +91,15 @@ Not a Minecraft grid. Last UI pass locked the list.
 **Build icons** — on the claim stockpile. Click spends claim materials and puts a building **item** in the player bag. Place it by **dragging that item onto the world**.
 
 **Party controls** — not built. **H** still calls the clansmen in. The leader blows the horn (animation and a sound around him), and a circle offers **Follow**, **Raid**, or **Hunt**. They form up, then a second menu picks that party’s modes. **Break** is on every second menu. **B** still breaks. The dock, pile, short horn, and I/X sheet are scrap. [party_ui.md](party_ui.md). Today’s `CombatHUD` stays until this menu exists.
+
+**Two speeds of leadership**
+
+| Where | What |
+|-------|------|
+| **Horn (H)** on the leader | Rally clansmen, pick party type and **stances**. Works **everywhere** (nomad and settled). |
+| **Clan plan desk** at **Tier 2 flag** only | Choose **hunt prey** (AoH) and **raid target + goal**; clan hunt/raid **experience** tracks. **Not** on Tier 1 campfire. Unlock: place flag; lost after **ABANDON CAMP** until a new flag. |
+
+**The horn gathers and shapes the party; the flag chooses what the party is for.** Full spec: [clan_plan_desk.md](clan_plan_desk.md). Do **not** put expeditions inside the stockpile (**I**) panel — separate desk flow.
 
 ---
 
@@ -175,6 +185,7 @@ Same brown panel and gold hover as the other windows. Cave-painting silhouettes.
 
 Not shipped. Do not treat as current:
 
+- **Clan plan desk** — hunt/raid expeditions + specialization at flag only ([clan_plan_desk.md](clan_plan_desk.md))
 - Drag woman onto a Living Hut (`bible/future implementations/hut_assignment.md`)
 - Controller / touch drag
 - Stats panel (Tab)
@@ -200,3 +211,5 @@ Old grid / “1 item per drag” notes: `bible/DragAndDropInventoryGuide.md` (st
 | Stack vs one-per-empty-slot | `scripts/inventory/inventory_data.gd` |
 | Combat HUD **today** | `main.gd` (`CombatHUD`) |
 | Party UI | [party_ui.md](party_ui.md) — **H** circle: Follow, Raid, Hunt, then modes and **Break**. Dock plan is scrap. |
+| Menu index | [menu_map.md](menu_map.md) |
+| Clan plan desk (planned) | [clan_plan_desk.md](clan_plan_desk.md) — `clan_plan_desk_ui.gd` TBD |

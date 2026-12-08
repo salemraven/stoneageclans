@@ -13,6 +13,7 @@ const PRODUCTS: Dictionary = {
 	"rack": [ResourceData.ResourceType.LEATHER_SHEET, ResourceData.ResourceType.CORDAGE],
 	"weaver": [ResourceData.ResourceType.FIBER_SHEET, ResourceData.ResourceType.WOOL_SHEET],
 	"crop": [ResourceData.ResourceType.GRAIN],
+	"pen": [ResourceData.ResourceType.WOOL, ResourceData.ResourceType.MILK],
 }
 
 
@@ -69,6 +70,8 @@ static func next_action(hut: InventoryData, claim: InventoryData, kind: String, 
 			return {"kind": "output", "type": item_type, "qty": out_qty}
 	if kind == "crop":
 		return {"kind": "wait", "type": ResourceData.ResourceType.GRAIN, "qty": 0}
+	if kind == "pen":
+		return {"kind": "wait", "type": ResourceData.ResourceType.WOOL, "qty": 0}
 	var missing := _missing_input(hut, claim, kind, claim_reserved)
 	if missing == ResourceData.ResourceType.NONE:
 		return none

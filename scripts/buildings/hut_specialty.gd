@@ -5,14 +5,19 @@ extends RefCounted
 const ART_FALLBACK := "res://assets/sprites/hut.png"
 const PLACEHOLDER_ICON := "res://assets/sprites/placeholder_sheet.png"
 
-const SPECIALTIES: Array[String] = ["oven", "weaver", "rack", "crop"]
+const SPECIALTIES: Array[String] = ["oven", "weaver", "rack", "crop", "pen"]
+const PEN_ANIMAL_SLOTS := 4
+const PEN_SLEEP_SHEEP := "pen_sleep_sheep"
+const PEN_SLEEP_GOATS := "pen_sleep_goats"
+const PEN_SLEEP_WOMAN := "pen_sleep_woman"
 
 const ART_CANDIDATES: Dictionary = {
 	"": ["res://assets/buildings/living_hut.png", "res://assets/buildings/living hut1.png"],
 	"oven": ["res://assets/buildings/oven_hut.png", "res://assets/buildings/oven hut.png", "res://assets/buildings/overn hut.png"],
 	"weaver": ["res://assets/buildings/weaver_hut.png", "res://assets/buildings/wool hut.png", "res://assets/buildings/wool_hut.png"],
 	"rack": ["res://assets/buildings/leather_hut.png", "res://assets/buildings/leather hut.png"],
-	"crop": ["res://assets/buildings/farm_hut.png", "res://assets/buildings/farm hut.png"],
+	"crop": [],
+	"pen": ["res://assets/buildings/pen.png"],
 }
 
 
@@ -26,10 +31,16 @@ static func display_name(kind: String) -> String:
 		"weaver": return "Weaver"
 		"rack": return "Leather"
 		"crop": return "Crop Hut"
+		"pen": return "Pen"
 		_: return "Living Hut"
 
 
-static func progress_product_type(kind: String, inv: InventoryData) -> ResourceData.ResourceType:
+static func progress_product_type(kind: String, inv: InventoryData, building: Node = null) -> ResourceData.ResourceType:
+	if kind == "pen":
+		var counts := _pen_counts(building) if building != null else Vector2i.ZERO
+		if counts.y > 0 and counts.x <= 0:
+			return ResourceData.ResourceType.MILK
+		return ResourceData.ResourceType.WOOL
 	match kind:
 		"oven":
 			return ResourceData.ResourceType.BREAD
@@ -60,12 +71,12 @@ static func craft_progress_display(building: Node) -> Dictionary:
 	if needed <= 0.0:
 		needed = 0.01
 	var timer := float(building.get("hut_craft_timer"))
-	var can_craft := craft_can_commit(inv, kind)
+	var can_craft := pen_can_pay(building) if kind == "pen" else craft_can_commit(inv, kind)
 	if not can_craft and timer <= 0.001:
 		return out
 	out["active"] = true
 	out["ratio"] = clampf(timer / needed, 0.0, 1.0) if can_craft else 0.0
-	out["product"] = int(progress_product_type(kind, inv))
+	out["product"] = int(progress_product_type(kind, inv, building))
 	return out
 
 
@@ -80,6 +91,8 @@ static func craft_time(kind: String) -> float:
 			return float(cfg.drying_rack_process_time) if cfg else 120.0
 		"crop":
 			return float(cfg.crop_hut_grain_interval) if cfg else 60.0
+		"pen":
+			return float(cfg.wool_craft_time) if cfg else 45.0
 		_:
 			return 1.0
 
@@ -219,6 +232,8 @@ static func advance(building: Node, delta: float, as_live: bool) -> bool:
 	var inv: InventoryData = building.get("inventory") as InventoryData
 	if inv == null:
 		return false
+	if kind == "pen":
+		return _advance_pen(building, delta)
 	var timer := float(building.get("hut_craft_timer")) + delta
 	var needed := craft_time(kind)
 	if needed <= 0.0:
@@ -240,6 +255,147 @@ static func advance_if_asleep(building: Node, delta: float) -> bool:
 	if live_is_ticking(building):
 		return false
 	return advance(building, delta, false)
+
+
+static func pen_can_pay(building: Node) -> bool:
+	if building == null or not is_instance_valid(building):
+		return false
+	if str(building.get("hut_specialty")) != "pen":
+		return false
+	if not _pen_has_woman(building):
+		return false
+	var counts := _pen_counts(building)
+	if int(counts.x) <= 0 and int(counts.y) <= 0:
+		return false
+	var inv: InventoryData = building.get("inventory") as InventoryData
+	return _pen_outputs_fit(inv, counts)
+
+
+static func _advance_pen(building: Node, delta: float) -> bool:
+	if not _pen_has_woman(building):
+		return false
+	var counts := _pen_counts(building)
+	if int(counts.x) <= 0 and int(counts.y) <= 0:
+		return false
+	var needed := craft_time("pen")
+	if needed <= 0.0:
+		needed = 0.01
+	var timer := float(building.get("hut_craft_timer")) + delta
+	var produced := false
+	if timer >= needed:
+		if _commit_pen(building, counts):
+			produced = true
+			timer = 0.0
+			building.set_meta("hut_crafts", int(building.get_meta("hut_crafts", 0)) + 1)
+			publish_stock(building)
+		else:
+			timer = needed
+	building.set("hut_craft_timer", timer)
+	return produced
+
+
+static func freeze_pen_for_sleep(building: Node) -> void:
+	if building == null or not is_instance_valid(building):
+		return
+	if str(building.get("hut_specialty")) != "pen":
+		return
+	var counts := _pen_counts_live(building)
+	building.set_meta(PEN_SLEEP_SHEEP, counts.x)
+	building.set_meta(PEN_SLEEP_GOATS, counts.y)
+	building.set_meta(PEN_SLEEP_WOMAN, _pen_has_woman_live(building))
+
+
+static func clear_pen_sleep(building: Node) -> void:
+	if building == null or not is_instance_valid(building):
+		return
+	if building.has_meta(PEN_SLEEP_SHEEP):
+		building.remove_meta(PEN_SLEEP_SHEEP)
+	if building.has_meta(PEN_SLEEP_GOATS):
+		building.remove_meta(PEN_SLEEP_GOATS)
+	if building.has_meta(PEN_SLEEP_WOMAN):
+		building.remove_meta(PEN_SLEEP_WOMAN)
+
+
+static func release_pen_sleep_if_awake(building: Node) -> void:
+	if building == null or not is_instance_valid(building):
+		return
+	var live := _pen_counts_live(building)
+	if live.x <= 0 and live.y <= 0:
+		return
+	if building.has_meta(PEN_SLEEP_SHEEP):
+		building.remove_meta(PEN_SLEEP_SHEEP)
+	if building.has_meta(PEN_SLEEP_GOATS):
+		building.remove_meta(PEN_SLEEP_GOATS)
+	if _pen_has_woman_live(building) and building.has_meta(PEN_SLEEP_WOMAN):
+		building.remove_meta(PEN_SLEEP_WOMAN)
+
+
+static func pen_headcount(building: Node) -> Vector2i:
+	return _pen_counts(building)
+
+
+static func _pen_has_woman(building: Node) -> bool:
+	if _pen_has_woman_live(building):
+		return true
+	return building != null and building.has_meta(PEN_SLEEP_WOMAN) and bool(building.get_meta(PEN_SLEEP_WOMAN))
+
+
+static func _pen_has_woman_live(building: Node) -> bool:
+	var slots: Variant = building.get("woman_slots")
+	if slots is not Array:
+		return false
+	for woman in slots:
+		if woman != null and is_instance_valid(woman):
+			return true
+	return false
+
+
+static func _pen_counts(building: Node) -> Vector2i:
+	var live := _pen_counts_live(building)
+	if live.x > 0 or live.y > 0:
+		return live
+	if building != null and building.has_meta(PEN_SLEEP_SHEEP):
+		return Vector2i(int(building.get_meta(PEN_SLEEP_SHEEP)), int(building.get_meta(PEN_SLEEP_GOATS, 0)))
+	return live
+
+
+static func _pen_counts_live(building: Node) -> Vector2i:
+	var sheep := 0
+	var goats := 0
+	var slots: Variant = building.get("animal_slots")
+	if slots is Array:
+		for animal in slots:
+			if animal == null or not is_instance_valid(animal):
+				continue
+			var kind := str(animal.get("npc_type")).to_lower()
+			if kind == "sheep":
+				sheep += 1
+			elif kind == "goat":
+				goats += 1
+	return Vector2i(sheep, goats)
+
+
+static func _pen_outputs_fit(inv: InventoryData, counts: Vector2i) -> bool:
+	if inv == null:
+		return false
+	if counts.x > 0 and not inv.can_add_item(ResourceData.ResourceType.WOOL, counts.x):
+		return false
+	if counts.y > 0 and not inv.can_add_item(ResourceData.ResourceType.MILK, counts.y):
+		return false
+	return counts.x > 0 or counts.y > 0
+
+
+static func _commit_pen(building: Node, counts: Vector2i) -> bool:
+	var inv: InventoryData = building.get("inventory") as InventoryData
+	if not _pen_outputs_fit(inv, counts):
+		return false
+	if counts.x > 0 and not inv.add_item(ResourceData.ResourceType.WOOL, counts.x):
+		return false
+	if counts.y > 0 and not inv.add_item(ResourceData.ResourceType.MILK, counts.y):
+		if counts.x > 0:
+			inv.remove_item(ResourceData.ResourceType.WOOL, counts.x)
+		return false
+	return true
 
 
 static func recipe_inputs(inv: InventoryData, kind: String) -> Array:

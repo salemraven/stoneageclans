@@ -153,6 +153,8 @@ If **score ≥ 1.0** and there is a valid target (weak enemy or best raid target
 
 ## Hunting system (NPC clans only)
 
+How the party hunts, aims, thrusts, and butchers is **`bible/hunting.md`**. This section is only when a clan is allowed to start.
+
 Player-led warbands already use RTS **Peace / Agro / Hunt** stances separately (see **`bible/Phase4/raiding_hunting.md`**). This section is **AI clans**:
 
 - **What gets hunted:** Only wild NPC types classified as **`WildRole.PREY`** in **`NPCConfig.wild_npc_profiles`** — currently **`deer`** and **`mammoth`**. **`NPCConfig.is_ai_hunt_prey_type(npc_type)`** is the gate (single source of truth).
@@ -352,7 +354,7 @@ Default matches cavemen: gather (~4–6), search (5.5), work (7–10), and herd_
 | `clan_brain.is_hunting()` | Required |
 | `clan_brain.should_npc_hunt(npc)` | True when under hunter quota |
 
-**Targets:** Hunt intent **`target`** is always **PREY-role** wildlife (deer/mammoth today). Sheep/goats are **never** valid AoH hunt targets for ClanBrain.
+**Targets:** Hunt intent **`target`** is always **PREY-role** wildlife (deer/mammoth today). Sheep/goats are **never** valid AoH hunt targets for ClanBrain. One party, one animal, and the rest of the fight: **`bible/hunting.md`**.
 
 **File:** `scripts/npc/states/hunt_state.gd`.
 

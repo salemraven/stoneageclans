@@ -61,33 +61,15 @@ func _request_slot_animal(npc: Node, npc_type: String, clan: String) -> Dictiona
 	var buildings: Array = []
 	if ClaimBuildingIndex:
 		buildings = ClaimBuildingIndex.get_buildings_in_claim(my_claim)
-	var nearest_building: BuildingBase = null
-	var nearest_slot: int = -1
-	var nearest_dist: float = 1e9
-	for b in buildings:
-		if not is_instance_valid(b) or not (b is BuildingBase):
-			continue
-		var building: BuildingBase = b as BuildingBase
-		var want := building.get_animal_type_for_building()
-		if want != want_type:
-			continue
-		# Skip if NPC already in this building
-		for i in building.animal_slots.size():
-			if building.animal_slots[i] == npc:
-				return {}
-		# Find empty or unreserved slot
-		for i in building.animal_slots.size():
-			if building.animal_slots[i] != null and is_instance_valid(building.animal_slots[i]):
-				continue
-			var reserved = building.animal_slot_reserved_by[i] if i < building.animal_slot_reserved_by.size() else null
-			if reserved != null and reserved != npc:
-				continue
-			var dist: float = npc.global_position.distance_to(building.global_position)
-			if dist < nearest_dist:
-				nearest_dist = dist
-				nearest_building = building
-				nearest_slot = i
-				break
+	var picked := _pick_animal_slot(buildings, npc, want_type, true)
+	if bool(picked.get("already", false)):
+		return {}
+	if picked.is_empty():
+		picked = _pick_animal_slot(buildings, npc, want_type, false)
+		if bool(picked.get("already", false)):
+			return {}
+	var nearest_building: BuildingBase = picked.get("building") as BuildingBase
+	var nearest_slot: int = int(picked.get("slot", -1))
 	if not nearest_building or nearest_slot < 0:
 		return {}
 	# Reserve the slot
@@ -105,6 +87,49 @@ func _request_slot_animal(npc: Node, npc_type: String, clan: String) -> Dictiona
 	if OccupationDiagLogger and OccupationDiagLogger.enabled:
 		OccupationDiagLogger.log("REQUEST_SLOT_GRANTED", {"npc": npc.get("npc_name") if npc else "?", "type": npc_type, "building": nearest_building.name, "slot": nearest_slot, "state": "RESERVED"})
 	return { "building": nearest_building, "slot_index": nearest_slot, "slot_type": "animal" }
+
+
+func _building_takes_animal(building: BuildingBase, want_type: String, pens_only: bool) -> bool:
+	var is_pen := building.is_pen_hut()
+	if pens_only:
+		return is_pen and building.accepts_pen_animal(want_type)
+	if is_pen:
+		return false
+	return building.get_animal_type_for_building() == want_type
+
+
+func _pick_animal_slot(buildings: Array, npc: Node, want_type: String, pens_only: bool) -> Dictionary:
+	var best: BuildingBase = null
+	var best_slot := -1
+	var best_dist := 1e9
+	for b in buildings:
+		if not is_instance_valid(b) or not (b is BuildingBase):
+			continue
+		var building: BuildingBase = b as BuildingBase
+		if not _building_takes_animal(building, want_type, pens_only):
+			continue
+		var already := false
+		for i in building.animal_slots.size():
+			if building.animal_slots[i] == npc:
+				already = true
+				break
+		if already:
+			return {"already": true}
+		for i in building.animal_slots.size():
+			if building.animal_slots[i] != null and is_instance_valid(building.animal_slots[i]):
+				continue
+			var reserved = building.animal_slot_reserved_by[i] if i < building.animal_slot_reserved_by.size() else null
+			if reserved != null and reserved != npc:
+				continue
+			var dist: float = npc.global_position.distance_to(building.global_position)
+			if dist < best_dist:
+				best_dist = dist
+				best = building
+				best_slot = i
+			break
+	if best == null or best_slot < 0:
+		return {}
+	return {"building": best, "slot": best_slot}
 
 
 func _request_slot_woman(npc: Node, clan: String) -> Dictionary:

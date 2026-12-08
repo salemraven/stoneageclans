@@ -200,7 +200,7 @@ A system is **Locked** when:
 | U4 | **Party command (H circle)** | ⬜ | party_ui.md | P0 |
 | U5 | **Context menus (herd, raid, build)** | 💻 | phase2 dropdown, rtsguide | P1 |
 | U6 | **Vitals (health, calories, water)** | 💻 | bible §III, BalanceConfig | P1 |
-| U7 | **Clan menu (C)** | ⬜ | future Clan_Menu.md | P2 |
+| U7 | **Clan plan desk** | ⬜ | [clan_plan_desk.md](clan_plan_desk.md), [menu_map.md](menu_map.md) | P2 |
 | U8 | **Tutorial beats** | ⬜ | tutorial.md, earlygame_vision | P2 |
 | U9 | **Camera & selection** | 💻 | main.gd, rtsguide | P2 |
 

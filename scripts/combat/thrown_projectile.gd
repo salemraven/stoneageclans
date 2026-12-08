@@ -16,6 +16,7 @@ var _thrower: Node2D = null
 var _damage: int = 6
 var _item_type: ResourceData.ResourceType = ResourceData.ResourceType.STONE
 var _in_use: bool = false
+var _hunt_throw: bool = false
 
 var _rock: Sprite2D = null
 var _shadow: Sprite2D = null
@@ -99,6 +100,7 @@ func _begin(
 	_thrower = thrower
 	_damage = damage
 	_item_type = item_type
+	_hunt_throw = item_type == ResourceData.ResourceType.SPEAR and thrower != null and bool(thrower.get_meta("hunt_joined", false))
 	_elapsed = 0.0
 	_duration = ThrowHitResolver.flight_sec()
 	_in_use = true
@@ -134,11 +136,24 @@ func _process(delta: float) -> void:
 
 func _land(ground: Vector2) -> void:
 	_apply_hit(ground)
-	if ThrowHitResolver.leaves_ground_pickup(_item_type):
+	if _item_type == ResourceData.ResourceType.SPEAR:
+		var broke: bool = ThrowHitResolver.roll_spear_breaks(_thrower, ground)
+		if not broke:
+			_spawn_spear(ground)
+		_log_spear_land(broke)
+	elif ThrowHitResolver.leaves_ground_pickup(_item_type):
 		_spawn_ground(ground)
 	else:
 		_stick_in_world(ground)
 	_recycle()
+
+
+func _log_spear_land(broke: bool) -> void:
+	if _thrower == null or not is_instance_valid(_thrower):
+		return
+	if not _thrower.has_meta("hunt_joined") or not bool(_thrower.get_meta("hunt_joined")):
+		return
+	print("HUNT_DATA {\"e\":\"spear_land\",\"broke\":%s}" % str(broke).to_lower())
 
 
 func _stick_in_world(ground: Vector2) -> void:
@@ -232,11 +247,27 @@ func _spawn_ground(ground: Vector2) -> void:
 		main.spawn_thrown_ground_item(_item_type, ground)
 
 
+func _spawn_spear(ground: Vector2) -> void:
+	var main: Node = get_tree().get_first_node_in_group("main")
+	if main and main.has_method("spawn_thrown_ground_item"):
+		var sc: Vector2 = _rock.global_scale.abs() if _rock else Vector2(0.12, 0.12)
+		var rot: float = _rock.global_rotation if _rock else 0.0
+		main.spawn_thrown_ground_item(_item_type, ground, false, sc, rot)
+
+
 func _recycle() -> void:
 	_in_use = false
+	_hunt_throw = false
 	visible = false
 	set_process(false)
 	_thrower = null
+
+
+static func hunt_spear_in_flight() -> bool:
+	for p in _pool:
+		if is_instance_valid(p) and p._in_use and p._hunt_throw:
+			return true
+	return false
 
 
 static func register_landed(item: Node) -> void:
@@ -244,9 +275,85 @@ static func register_landed(item: Node) -> void:
 	if item:
 		_landed.append(item)
 	while _landed.size() > MAX_LANDED_THROWN:
-		var old: Node = _landed.pop_front()
+		var idx: int = _evict_landed_index()
+		if idx < 0:
+			break
+		var old: Node = _landed[idx]
+		_landed.remove_at(idx)
 		if old and is_instance_valid(old):
 			old.queue_free()
+
+
+static func _evict_landed_index() -> int:
+	for i in _landed.size():
+		if not _is_ground_spear(_landed[i]):
+			return i
+	if _landed.is_empty():
+		return -1
+	return 0
+
+
+static func _is_ground_spear(n: Node) -> bool:
+	if n == null or not is_instance_valid(n):
+		return false
+	if not (n is GroundItem):
+		return false
+	return (n as GroundItem).item_type == ResourceData.ResourceType.SPEAR
+
+
+## Butcher is gather. A man in the fight does not bend down for a spear.
+static func spear_pickup_allowed(state_name: String) -> bool:
+	return state_name != "combat"
+
+
+static func has_ground_spear() -> bool:
+	_prune_landed()
+	for n in _landed:
+		if _is_ground_spear(n):
+			return true
+	return false
+
+
+## Walk-over only. Inventory first, then the hotbar. A full pack leaves the spear.
+static func try_pickup_spear(actor: Node2D) -> bool:
+	if actor == null or not is_instance_valid(actor):
+		return false
+	if actor.is_in_group("player"):
+		return false
+	var radius: float = 36.0
+	if NPCConfig:
+		radius = maxf(float(NPCConfig.spear_pickup_radius_px), 1.0)
+	var r2: float = radius * radius
+	_prune_landed()
+	for i in _landed.size():
+		var n: Node = _landed[i]
+		if not _is_ground_spear(n):
+			continue
+		if bool(n.get("is_picked_up")) or bool(n.get("is_collecting")):
+			continue
+		var item := n as Node2D
+		if item.global_position.distance_squared_to(actor.global_position) > r2:
+			continue
+		if not _give_spear(actor):
+			return false
+		n.set("is_picked_up", true)
+		_landed.remove_at(i)
+		n.queue_free()
+		if actor.has_meta("hunt_joined") and bool(actor.get_meta("hunt_joined")):
+			print("HUNT_DATA {\"e\":\"spear_pickup\"}")
+		return true
+	return false
+
+
+static func _give_spear(actor: Node) -> bool:
+	var spear := ResourceData.ResourceType.SPEAR
+	var inv: InventoryData = actor.get("inventory") as InventoryData if actor.get("inventory") != null else null
+	if inv and inv.add_item(spear, 1):
+		return true
+	var hb: InventoryData = actor.get("hotbar") as InventoryData if actor.get("hotbar") != null else null
+	if hb and hb.add_item(spear, 1):
+		return true
+	return false
 
 
 static func _prune_landed() -> void:

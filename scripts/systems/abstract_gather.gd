@@ -5,6 +5,7 @@ extends RefCounted
 const ChunkGeneratorScript = preload("res://scripts/world/chunk_generator.gd")
 const TerrainQueryScript = preload("res://scripts/world/terrain_query.gd")
 const ClanFoodBufferScript = preload("res://scripts/systems/clan_food_buffer.gd")
+const ClaimFoodAudit = preload("res://scripts/logging/claim_food_audit.gd")
 const EDIBLE_KEYS: Array[String] = ["berries", "grain", "nuts", "bugs"]
 const OTHER_KEYS: Array[String] = ["wood", "stone", "fiber", "hide"]
 
@@ -121,7 +122,7 @@ static func gather_for_claim(
 				bonus = mini(bonus, int(calorie_room / per_carry))
 				calorie_room -= bonus * per_carry
 		if bonus > 0:
-			_apply_carry_bonus(inventory, available, bonus, events)
+			_apply_carry_bonus(claim, inventory, available, bonus, events)
 
 	var ordered: Array[String] = []
 	ordered.append_array(EDIBLE_KEYS)
@@ -169,6 +170,8 @@ static func gather_for_claim(
 				if taken <= 0:
 					break
 				inventory.add_item(rt, 1)
+				if claim != null and resource_key in EDIBLE_KEYS:
+					ClaimFoodAudit.record(claim, inventory, rt, 1, "abstract_settlement_gather", {"resource_key": resource_key})
 				gathered += 1
 				remaining_pool -= 1
 				desired -= 1
@@ -239,7 +242,7 @@ static func _consume_gather_carryover(claim: Node) -> int:
 	return maxi(bonus, 0)
 
 
-static func _apply_carry_bonus(inventory: InventoryData, available: Array, bonus: int, events: Dictionary) -> void:
+static func _apply_carry_bonus(claim: Node, inventory: InventoryData, available: Array, bonus: int, events: Dictionary) -> void:
 	if bonus <= 0 or inventory == null:
 		return
 	var key: String = str(available[0]) if available.size() > 0 else "berries"
@@ -251,6 +254,8 @@ static func _apply_carry_bonus(inventory: InventoryData, available: Array, bonus
 		if not inventory.has_space() and inventory.get_count(rt) >= inventory.max_stack:
 			break
 		inventory.add_item(rt, 1)
+		if claim != null and key in EDIBLE_KEYS:
+			ClaimFoodAudit.record(claim, inventory, rt, 1, "abstract_settlement_gather", {"resource_key": key, "carryover": true})
 		added += 1
 	if added > 0:
 		events["gathered"].append({

@@ -57,7 +57,7 @@ Ability to sustain physical activity.
 
 | Derived | Effect |
 |---------|--------|
-| Maximum stamina | Exertion capacity |
+| Maximum stamina | Exertion capacity. The runtime pool, and how health caps it, is [skills.md](../skills.md). Not built. |
 | Stamina regeneration | Recovery after exertion |
 | Exhaustion resistance | Resistance to fatigue buildup |
 | Physical activity efficiency | Energy use during physical tasks |
