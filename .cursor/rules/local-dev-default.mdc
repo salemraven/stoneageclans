@@ -1,0 +1,24 @@
+---
+description: Owner develops on local Mac/PC Cursor — not Cloud Agent by default
+alwaysApply: true
+---
+
+# Local development default
+
+Stone Age Clans **owner workflow** is **Cursor desktop** on their machine (**macOS** primary) with **local Godot**. Read **`AGENTS.md`** at repo root.
+
+## Agents must
+
+- Assume the workspace is **local** unless the system says this is a **Cloud Agent** run.
+- Run Godot and playtests on the **owner’s environment** when local; do not tell them to “use the cloud” for ordinary tasks.
+- After doc locks land on GitHub, tell the owner to **`git pull origin main`** on their Mac — do not imply they develop on the cloud VM.
+- Point design questions at **`bible/director_locks_2026_10.md`** §1–§19 on `main`.
+
+## Agents must not
+
+- Start or continue **Cloud Agent** workflows when the owner says they want local Mac dev or are confused about being on cloud.
+- Treat **cursor.com/agents** or a remote `/agent/repos/...` path as the owner’s only workspace.
+
+## Cloud Agent (exception)
+
+Use cloud only when the owner **explicitly** launches a background/cloud agent or CI. Limb tuner verify on headless Linux: `.cursor/rules/cloud-agent-limb-tuner.mdc`.

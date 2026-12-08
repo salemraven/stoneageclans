@@ -2,7 +2,7 @@
 description: >-
   Stone Age Clans director design interview (grill-me). Apply when the user asks
   to grill design, lock bible decisions, director Q&A, resume director_locks,
-  or run design interview on a Cloud Agent remotely.
+  or run design interview locally or on Cloud Agent if the owner chose cloud.
 alwaysApply: false
 ---
 
@@ -14,4 +14,4 @@ When the user wants a **design lock interview** (grill-me, director session, bul
 2. Treat **`bible/director_locks_2026_10.md`** as the live checkpoint; resume open items in §8 unless told to restart.
 3. Prefer **AskQuestion** batches; plain language; no reopening pre-locked decisions without explicit director override.
 
-This workflow is intended to work on **Cloud Agents** (skill lives in the repo; no local Mac required).
+Default: run **locally** in Cursor desktop on the owner’s Mac/PC. Cloud Agent is optional when the owner starts a cloud run on purpose.
