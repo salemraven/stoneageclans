@@ -791,20 +791,30 @@ func _try_begin_record_raid() -> void:
 		var food := 0
 		if claim.get("inventory"):
 			food = _count_claim_food(claim.inventory)
+		var odds_bits: Dictionary = _enemy_claim_odds_flags(claim)
+		var clan_label: String = str(claim.get("clan_name"))
 		neighbors.append({
 			"claim": claim,
+			"clan": clan_label,
 			"their_fighters": their,
+			"their_away": int(odds_bits.get("their_away", 0)),
+			"their_morale": float(odds_bits.get("their_morale", 50.0)),
+			"shamed": bool(odds_bits.get("shamed", false)),
 			"has_food": food > 0,
 			"distance": territory.global_position.distance_to(claim.global_position) if territory is Node2D else 0.0,
-			"name": str(claim.get("clan_name")),
+			"name": clan_label,
 		})
+	var living_home: int = _record_home_fighters()
+	var guard_home: int = mini(2, living_home)
 	var picked: Dictionary = RaidMotivePickerScript.pick({
-		"living_fighters": _record_home_fighters(),
+		"living_fighters": living_home,
+		"sendable": maxi(0, living_home - guard_home),
 		"cooldown_ok": true,
 		"hunting": false,
 		"neighbors": neighbors,
 		"food_days": float(clan_metrics.get("food_days_buffer", 0.0)),
 		"morale": float(clan_metrics.get("morale", 50.0)),
+		"tune": _raid_tune_snapshot(),
 	})
 	if not bool(picked.get("ok", false)):
 		return
@@ -3497,6 +3507,9 @@ func _raid_tune_snapshot() -> Dictionary:
 
 
 func _build_raid_pick_context(now: float) -> Dictionary:
+	var living: int = _living_clan_fighters()
+	var defender_quota: int = get_defender_quota()
+	var sendable: int = maxi(0, living - defender_quota)
 	var rows: Array = []
 	if territory:
 		for enemy_claim in get_neighbor_claims():
@@ -3505,18 +3518,23 @@ func _build_raid_pick_context(now: float) -> Dictionary:
 			var enemy_clan: String = str(enemy_claim.get("clan_name")) if enemy_claim.get("clan_name") != null else ""
 			var dist: float = territory.global_position.distance_to(enemy_claim.global_position)
 			var prizes: Dictionary = _enemy_claim_prize_flags(enemy_claim)
+			var odds_bits: Dictionary = _enemy_claim_odds_flags(enemy_claim)
 			rows.append({
 				"claim": enemy_claim,
 				"clan": enemy_clan,
 				"distance": dist,
 				"their_fighters": _count_enemy_fighters(enemy_claim),
+				"their_away": int(odds_bits.get("their_away", 0)),
+				"their_morale": float(odds_bits.get("their_morale", 50.0)),
+				"shamed": bool(odds_bits.get("shamed", false)),
 				"has_food": bool(prizes.get("has_food", false)),
 				"has_woman": bool(prizes.get("has_woman", false)),
 				"has_animal": bool(prizes.get("has_animal", false)),
 				"need": prizes,
 			})
 	return {
-		"living_fighters": _living_clan_fighters(),
+		"living_fighters": living,
+		"sendable": sendable,
 		"food_days": float(clan_metrics.get("food_days_buffer", 0.0)),
 		"morale": clan_morale,
 		"temper": raid_temper,
@@ -3532,6 +3550,31 @@ func _build_raid_pick_context(now: float) -> Dictionary:
 		"cooldown_ok": true,
 		"trade_blocked": false,
 	}
+
+
+## Neighbor facts for the odds gate (morale / away / shame). Shame buff is not built yet;
+## low clan morale still counts as a soft opportunity / lower expected meet.
+func _enemy_claim_odds_flags(enemy_claim: Node) -> Dictionary:
+	var out := {"their_away": 0, "their_morale": 50.0, "shamed": false}
+	if enemy_claim == null:
+		return out
+	var brain = enemy_claim.get("clan_brain") if enemy_claim.get("clan_brain") != null else null
+	if brain == null:
+		return out
+	if brain.get("clan_morale") != null:
+		out["their_morale"] = float(brain.get("clan_morale"))
+	var low_morale: float = float(_raid_tune("raid_odds_low_morale"))
+	if float(out["their_morale"]) < low_morale:
+		out["shamed"] = true
+	var away: int = 0
+	if brain.get("_record_party") is Dictionary:
+		var party: Dictionary = brain.get("_record_party")
+		if not party.is_empty() and str(party.get("phase", "")) != "done":
+			var ids: Variant = party.get("member_ids", [])
+			if ids is Array:
+				away = ids.size()
+	out["their_away"] = away
+	return out
 
 
 func _compute_our_raid_need() -> String:
@@ -3677,31 +3720,42 @@ func _nearest_neighbor_distance() -> float:
 
 
 func _find_weak_enemy() -> Node:
-	"""Pick a raid target from the closest known neighbors. A larger clan is not a target. Distance prefers the nearer one."""
+	"""Legacy helper. Live starts use RaidMotivePicker odds gate; no blunt size skip here."""
 	var best_target: Node = null
 	var best_score: float = -INF
 	var our_strength: int = _living_clan_fighters()
 	if our_strength <= 0 or territory == null:
 		return null
 
-	var eligible: Array = []
-	var nearest: float = INF
+	var sendable: int = maxi(0, our_strength - get_defender_quota())
+	var ctx: Dictionary = {
+		"living_fighters": our_strength,
+		"sendable": sendable,
+	}
+	var tune: Dictionary = _raid_tune_snapshot()
 	for enemy_claim in nearby_enemy_claims:
 		if not is_instance_valid(enemy_claim):
 			continue
-		var enemy_strength: int = _count_enemy_fighters(enemy_claim)
-		if enemy_strength > our_strength:
+		var enemy_clan: String = str(enemy_claim.get("clan_name")) if enemy_claim.get("clan_name") != null else ""
+		var odds_bits: Dictionary = _enemy_claim_odds_flags(enemy_claim)
+		var row: Dictionary = {
+			"claim": enemy_claim,
+			"clan": enemy_clan,
+			"distance": territory.global_position.distance_to(enemy_claim.global_position),
+			"their_fighters": _count_enemy_fighters(enemy_claim),
+			"their_away": int(odds_bits.get("their_away", 0)),
+			"their_morale": float(odds_bits.get("their_morale", 50.0)),
+			"shamed": bool(odds_bits.get("shamed", false)),
+		}
+		var feud_tip: bool = false
+		for w in _raid_wrongs:
+			if w is Dictionary and str(w.get("enemy", "")) == enemy_clan:
+				feud_tip = true
+				break
+		var gate: Dictionary = RaidMotivePickerScript.evaluate_odds_gate(ctx, row, tune, feud_tip)
+		if not bool(gate.get("ok", false)):
 			continue
-		var distance: float = territory.global_position.distance_to(enemy_claim.global_position)
-		eligible.append(enemy_claim)
-		nearest = minf(nearest, distance)
-	nearest = maxf(nearest, 1.0)
-	for enemy_claim in eligible:
-		var distance: float = territory.global_position.distance_to(enemy_claim.global_position)
-		var enemy_strength: int = _count_enemy_fighters(enemy_claim)
-		var size_score: float = float(our_strength - enemy_strength) / float(our_strength)
-		var distance_score: float = clampf(nearest / maxf(distance, 1.0), 0.0, 1.0)
-		var score: float = size_score * 0.7 + distance_score * 0.3
+		var score: float = float(gate.get("score", 0.0))
 		if score > best_score:
 			best_score = score
 			best_target = enemy_claim
@@ -3724,13 +3778,6 @@ func _start_raid(target: Node, why: String = "", goal: String = "") -> void:
 		return
 	
 	var target_clan: String = target.get("clan_name") if "clan_name" in target else "enemy"
-	var our_fighters: int = _living_clan_fighters()
-	var their_fighters: int = _count_enemy_fighters(target)
-	if their_fighters > our_fighters:
-		print("RAID_SKIP clan=%s reason=outnumbered ours=%d theirs=%d target=%s" % [
-			clan_name, our_fighters, their_fighters, target_clan
-		])
-		return
 
 	print("⚔️ ClanBrain %s: Setting raid intent against %s" % [clan_name, target_clan])
 	

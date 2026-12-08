@@ -30,6 +30,17 @@ const DEFAULT_TUNE := {
 	"raid_motive_min_morale": 30.0,
 	"raid_take_women_count": 1,
 	"raid_weaken_kills": 2,
+	## Odds gate (bible/raid.md). Cutoffs are playtest knobs, not locked numbers.
+	"raid_odds_min_score": 0.45,
+	"raid_odds_win_weight": 0.55,
+	"raid_odds_distance_weight": 0.30,
+	"raid_odds_opportunity_weight": 0.15,
+	"raid_odds_far_px": 2500.0,
+	"raid_odds_win_hard_min": 0.55,
+	"raid_odds_win_full_ratio": 1.5,
+	"raid_odds_feud_tip": 0.12,
+	"raid_odds_shame_meet_factor": 0.65,
+	"raid_odds_low_morale": 30.0,
 }
 
 
@@ -67,16 +78,6 @@ static func pick(ctx: Dictionary) -> Dictionary:
 	if neighbors.is_empty():
 		return {"ok": false, "skip": "no_target", "detail": "neighbors=0"}
 
-	var legal: Array = []
-	for n in neighbors:
-		if n is Dictionary:
-			var their: int = int(n.get("their_fighters", 999))
-			if their <= living:
-				legal.append(n)
-
-	if legal.is_empty():
-		return {"ok": false, "skip": "outnumbered", "detail": "living=%d" % living}
-
 	var tune: Dictionary = ctx.get("tune", {}) as Dictionary
 	var morale: float = float(ctx.get("morale", 50.0))
 	var motive_min: float = float(tune_value(tune, "raid_motive_min_morale"))
@@ -87,9 +88,29 @@ static func pick(ctx: Dictionary) -> Dictionary:
 	var last_quiet: float = float(ctx.get("last_quiet_at", 0.0))
 	var grudge_sec: float = float(tune_value(tune, "raid_grudge_sec"))
 
+	## Odds gate replaces the blunt "never larger" skip. Bigger camps can pass when weak /
+	## shamed / short of home defenders; long marches and suicide fights still fail.
+	var legal: Array = []
+	var any_hard_fail: bool = false
+	for n in neighbors:
+		if n is not Dictionary:
+			continue
+		var feud_tip: bool = _neighbor_has_open_wrong(wrongs, str(n.get("clan", "")), grudge_sec, now)
+		var gate: Dictionary = evaluate_odds_gate(ctx, n, tune, feud_tip)
+		if bool(gate.get("ok", false)):
+			legal.append(n)
+		elif bool(gate.get("hard", false)):
+			any_hard_fail = true
+
+	if legal.is_empty():
+		var detail: String = "living=%d" % living
+		if any_hard_fail:
+			detail += " hard"
+		return {"ok": false, "skip": "bad_odds", "detail": detail}
+
 	# 1 blood
 	if morale >= motive_min:
-		var blood: Dictionary = _pick_grudge_target(wrongs, KIND_KILLED, grudge_sec, now, living, neighbors)
+		var blood: Dictionary = _pick_grudge_target(ctx, wrongs, KIND_KILLED, grudge_sec, now, neighbors, tune)
 		if blood.get("ok", false):
 			return {
 				"ok": true,
@@ -101,7 +122,7 @@ static func pick(ctx: Dictionary) -> Dictionary:
 
 	# 2 theft
 	if morale >= motive_min:
-		var theft: Dictionary = _pick_grudge_target(wrongs, KIND_STOLE, grudge_sec, now, living, neighbors)
+		var theft: Dictionary = _pick_grudge_target(ctx, wrongs, KIND_STOLE, grudge_sec, now, neighbors, tune)
 		if theft.get("ok", false):
 			var g: String = str(theft.get("goal", GOAL_TAKE_WOMEN))
 			var trow: Dictionary = _neighbor_row_for_clan(neighbors, str(theft.get("target_clan", "")))
@@ -162,6 +183,126 @@ static func pick(ctx: Dictionary) -> Dictionary:
 	return {"ok": false, "skip": "no_motive", "detail": ""}
 
 
+## Odds gate: winnability, distance, opportunity. Feud tips close calls only.
+## Returns {ok, score, hard, detail, win_ratio}.
+static func evaluate_odds_gate(
+	ctx: Dictionary,
+	neighbor: Dictionary,
+	tune: Dictionary = {},
+	feud_tip: bool = false
+) -> Dictionary:
+	if neighbor.is_empty():
+		return {"ok": false, "hard": true, "score": 0.0, "detail": "empty", "win_ratio": 0.0}
+
+	var living: int = int(ctx.get("living_fighters", 0))
+	var sendable: int = int(ctx.get("sendable", living))
+	if sendable <= 0:
+		sendable = living
+	var meet: float = expected_defenders(neighbor, tune)
+	var win_ratio: float = float(sendable) / maxf(1.0, meet)
+	var hard_min: float = float(tune_value(tune, "raid_odds_win_hard_min"))
+	## Hard no: feud cannot force a suicide march.
+	if win_ratio < hard_min:
+		return {
+			"ok": false,
+			"hard": true,
+			"score": 0.0,
+			"detail": "win=%.2f<%.2f" % [win_ratio, hard_min],
+			"win_ratio": win_ratio,
+		}
+
+	var win_full: float = maxf(float(tune_value(tune, "raid_odds_win_full_ratio")), 0.01)
+	var win_score: float = clampf(win_ratio / win_full, 0.0, 1.0)
+	var far_px: float = maxf(float(tune_value(tune, "raid_odds_far_px")), 1.0)
+	var distance: float = float(neighbor.get("distance", 0.0))
+	var dist_score: float = clampf(1.0 - (distance / far_px), 0.0, 1.0)
+	var opp_score: float = _opportunity_score(neighbor, sendable, meet, tune)
+
+	var w_win: float = float(tune_value(tune, "raid_odds_win_weight"))
+	var w_dist: float = float(tune_value(tune, "raid_odds_distance_weight"))
+	var w_opp: float = float(tune_value(tune, "raid_odds_opportunity_weight"))
+	var w_sum: float = maxf(w_win + w_dist + w_opp, 0.01)
+	var score: float = (w_win * win_score + w_dist * dist_score + w_opp * opp_score) / w_sum
+
+	## Close call: beatable but not clearly stronger — feud may tip.
+	var close_call: bool = win_ratio < 1.0
+	if feud_tip and close_call:
+		score += float(tune_value(tune, "raid_odds_feud_tip"))
+
+	var cutoff: float = float(tune_value(tune, "raid_odds_min_score"))
+	if score >= cutoff:
+		return {
+			"ok": true,
+			"hard": false,
+			"score": score,
+			"detail": "score=%.2f win=%.2f dist=%.0f" % [score, win_ratio, distance],
+			"win_ratio": win_ratio,
+		}
+	return {
+		"ok": false,
+		"hard": false,
+		"score": score,
+		"detail": "score=%.2f<%.2f win=%.2f" % [score, cutoff, win_ratio],
+		"win_ratio": win_ratio,
+	}
+
+
+static func expected_defenders(neighbor: Dictionary, tune: Dictionary = {}) -> float:
+	var their: float = float(neighbor.get("their_fighters", 999))
+	var away: float = maxf(float(neighbor.get("their_away", 0)), 0.0)
+	var meet: float = maxf(0.0, their - away)
+	var their_morale: float = float(neighbor.get("their_morale", 50.0))
+	var shamed: bool = bool(neighbor.get("shamed", false))
+	var low_morale: float = float(tune_value(tune, "raid_odds_low_morale"))
+	if shamed or their_morale < low_morale:
+		meet *= float(tune_value(tune, "raid_odds_shame_meet_factor"))
+	return meet
+
+
+static func _opportunity_score(
+	neighbor: Dictionary,
+	sendable: int,
+	meet: float,
+	tune: Dictionary
+) -> float:
+	var opp: float = 0.0
+	if (
+		bool(neighbor.get("has_food", false))
+		or bool(neighbor.get("has_woman", false))
+		or bool(neighbor.get("has_animal", false))
+	):
+		opp += 0.35
+	if meet < float(sendable):
+		opp += 0.35
+	var their_morale: float = float(neighbor.get("their_morale", 50.0))
+	var low_morale: float = float(tune_value(tune, "raid_odds_low_morale"))
+	if bool(neighbor.get("shamed", false)) or their_morale < low_morale:
+		opp += 0.2
+	if float(neighbor.get("their_away", 0)) > 0.0:
+		opp += 0.1
+	return clampf(opp, 0.0, 1.0)
+
+
+static func _neighbor_has_open_wrong(
+	wrongs: Array,
+	clan: String,
+	grudge_sec: float,
+	now: float
+) -> bool:
+	if clan == "":
+		return false
+	for w in wrongs:
+		if w is not Dictionary:
+			continue
+		if str(w.get("enemy", "")) != clan:
+			continue
+		var at: float = float(w.get("at", 0.0))
+		if now - at > grudge_sec:
+			continue
+		return true
+	return false
+
+
 static func _temper_peaceful(temper: float) -> bool:
 	return temper <= -0.5
 
@@ -171,12 +312,13 @@ static func _temper_warlike(temper: float) -> bool:
 
 
 static func _pick_grudge_target(
+	ctx: Dictionary,
 	wrongs: Array,
 	kind: String,
 	grudge_sec: float,
 	now: float,
-	living: int,
-	neighbors: Array
+	neighbors: Array,
+	tune: Dictionary
 ) -> Dictionary:
 	var best_at: float = -INF
 	var best_clan: String = ""
@@ -206,8 +348,9 @@ static func _pick_grudge_target(
 			continue
 		if str(n.get("clan", "")) != best_clan:
 			continue
-		var their: int = int(n.get("their_fighters", 999))
-		if their > living:
+		## Feud tips a close call; it never overrides a hard unwinnable fight.
+		var gate: Dictionary = evaluate_odds_gate(ctx, n, tune, true)
+		if not bool(gate.get("ok", false)):
 			return {"ok": false}
 		return {"ok": true, "target": n.get("claim"), "target_clan": best_clan, "goal": best_goal}
 	return {"ok": false}

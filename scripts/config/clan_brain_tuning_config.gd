@@ -56,6 +56,17 @@ var raid_motive_min_morale: float = 30.0
 var raid_take_women_count: int = 1
 var raid_weaken_kills: int = 2
 var raid_defender_interrupt_radius: float = 200.0
+## Odds gate (playtest knobs — see bible/raid.md).
+var raid_odds_min_score: float = 0.45
+var raid_odds_win_weight: float = 0.55
+var raid_odds_distance_weight: float = 0.30
+var raid_odds_opportunity_weight: float = 0.15
+var raid_odds_far_px: float = 2500.0
+var raid_odds_win_hard_min: float = 0.55
+var raid_odds_win_full_ratio: float = 1.5
+var raid_odds_feud_tip: float = 0.12
+var raid_odds_shame_meet_factor: float = 0.65
+var raid_odds_low_morale: float = 30.0
 
 
 func _ready() -> void:
@@ -156,6 +167,16 @@ func get_raid_tune_snapshot() -> Dictionary:
 		"raid_take_women_count": get_raid_take_women_count(),
 		"raid_weaken_kills": get_raid_weaken_kills(),
 		"raid_defender_interrupt_radius": maxf(raid_defender_interrupt_radius, 40.0),
+		"raid_odds_min_score": raid_odds_min_score,
+		"raid_odds_win_weight": raid_odds_win_weight,
+		"raid_odds_distance_weight": raid_odds_distance_weight,
+		"raid_odds_opportunity_weight": raid_odds_opportunity_weight,
+		"raid_odds_far_px": maxf(raid_odds_far_px, 1.0),
+		"raid_odds_win_hard_min": maxf(raid_odds_win_hard_min, 0.05),
+		"raid_odds_win_full_ratio": maxf(raid_odds_win_full_ratio, 0.1),
+		"raid_odds_feud_tip": maxf(raid_odds_feud_tip, 0.0),
+		"raid_odds_shame_meet_factor": clampf(raid_odds_shame_meet_factor, 0.1, 1.0),
+		"raid_odds_low_morale": raid_odds_low_morale,
 	}
 
 

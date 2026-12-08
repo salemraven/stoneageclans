@@ -17,6 +17,7 @@ func _run() -> void:
 	# Hunger beats restless (food fires while restless would need 3+ pantry days).
 	var hungry: Dictionary = Picker.pick({
 		"living_fighters": 8,
+		"sendable": 6,
 		"food_days": 0.5,
 		"morale": 80.0,
 		"temper": 0.0,
@@ -36,9 +37,10 @@ func _run() -> void:
 	else:
 		print("RAID_MOTIVE hungry ok=yes")
 
-	# Larger grudge target does not fire blood.
+	# Suicide-size grudge still fails the odds gate (feud cannot force it).
 	var blood: Dictionary = Picker.pick({
 		"living_fighters": 8,
+		"sendable": 6,
 		"food_days": 5.0,
 		"morale": 80.0,
 		"temper": 0.0,
@@ -57,6 +59,86 @@ func _run() -> void:
 		print("RAID_MOTIVE blood_vs_big ok=no")
 	else:
 		print("RAID_MOTIVE blood_vs_big ok=yes")
+	if blood.get("ok") or str(blood.get("skip", "")) != "bad_odds":
+		failed += 1
+		print("RAID_MOTIVE blood_vs_big_skip ok=no skip=%s" % str(blood.get("skip")))
+	else:
+		print("RAID_MOTIVE blood_vs_big_skip ok=yes")
+
+	# Larger but shamed / empty-of-defenders camp can pass the odds gate for blood.
+	var blood_shamed: Dictionary = Picker.pick({
+		"living_fighters": 8,
+		"sendable": 6,
+		"food_days": 5.0,
+		"morale": 80.0,
+		"temper": 0.0,
+		"neighbors": [{
+			"claim": null,
+			"clan": "BIG",
+			"distance": 200.0,
+			"their_fighters": 12,
+			"their_away": 6,
+			"their_morale": 20.0,
+			"shamed": true,
+			"has_food": false,
+		}],
+		"wrongs": [{"enemy": "BIG", "kind": Picker.KIND_KILLED, "at": now - 10.0}],
+		"last_quiet_at": 0.0,
+		"now": now,
+		"tune": tune,
+		"alert": false,
+		"hunting": false,
+		"cooldown_ok": true,
+		"trade_blocked": false,
+	})
+	if not blood_shamed.get("ok") or str(blood_shamed.get("why")) != Picker.WHY_BLOOD:
+		failed += 1
+		print("RAID_MOTIVE blood_shamed_big ok=no skip=%s" % str(blood_shamed.get("skip", blood_shamed.get("why", "?"))))
+	else:
+		print("RAID_MOTIVE blood_shamed_big ok=yes")
+
+	# Far equal-size camp fails distance weight even when raw size matches.
+	var far_gate: Dictionary = Picker.evaluate_odds_gate(
+		{"living_fighters": 8, "sendable": 6},
+		{"clan": "FAR", "distance": 4000.0, "their_fighters": 6, "has_food": true},
+		tune,
+		false
+	)
+	if far_gate.get("ok"):
+		failed += 1
+		print("RAID_MOTIVE far_odds ok=no")
+	else:
+		print("RAID_MOTIVE far_odds ok=yes")
+
+	# Close call: feud tip can pass where no-feud fails.
+	var close_row: Dictionary = {
+		"clan": "CLOSE",
+		"distance": 400.0,
+		"their_fighters": 9,
+		"has_food": true,
+	}
+	var close_ctx: Dictionary = {"living_fighters": 8, "sendable": 6}
+	var close_no_feud: Dictionary = Picker.evaluate_odds_gate(close_ctx, close_row, tune, false)
+	var close_feud: Dictionary = Picker.evaluate_odds_gate(close_ctx, close_row, tune, true)
+	if close_no_feud.get("ok") and not close_feud.get("ok"):
+		failed += 1
+		print("RAID_MOTIVE feud_tip_order ok=no")
+	elif (not close_no_feud.get("ok")) and close_feud.get("ok"):
+		print("RAID_MOTIVE feud_tip ok=yes")
+	elif close_no_feud.get("ok") and close_feud.get("ok"):
+		## Both pass is fine if the base score was already over cutoff; tip still must raise score.
+		if float(close_feud.get("score", 0.0)) <= float(close_no_feud.get("score", 0.0)):
+			failed += 1
+			print("RAID_MOTIVE feud_tip_score ok=no")
+		else:
+			print("RAID_MOTIVE feud_tip ok=yes")
+	else:
+		## Both fail: tip did not create a suicide march — still OK if hard.
+		if bool(close_no_feud.get("hard", false)):
+			print("RAID_MOTIVE feud_tip ok=yes")
+		else:
+			failed += 1
+			print("RAID_MOTIVE feud_tip ok=no both_fail")
 
 	# Peaceful temper skips thin and restless.
 	var peaceful: Dictionary = Picker.pick({

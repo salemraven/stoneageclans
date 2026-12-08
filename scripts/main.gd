@@ -7712,7 +7712,7 @@ func register_raid_decision_proof(kind: String, detail: String, _clan: String = 
 		print("RAID_DECISION_PROOF saw start why=food clan=%s" % _clan)
 	elif kind == "skip":
 		var allowed: PackedStringArray = PackedStringArray([
-			"too_few", "outnumbered", "alert", "hunting", "cooldown", "trade",
+			"too_few", "bad_odds", "alert", "hunting", "cooldown", "trade",
 			"no_target", "no_motive", "short_handed", "shaken", "no_prize",
 		])
 		if detail in allowed and _raid_decision_proof_skip_reason == "":

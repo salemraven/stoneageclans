@@ -2,10 +2,10 @@
 
 **Status:** NPC raids use motive + goal evaluation (`raid_motive_picker.gd`, `clan_brain.gd`). Score-based start is **removed.**  
 **Last Updated:** 2026-11-04  
-**Locked, code pending (2026-10-13, refined 2026-11-04):** there is no blunt “more men than us, never raid” rule. A bigger camp can be hit when the odds look good. A march still starts only when the brain thinks it can win (opportunity, distance, winnability). How often a clan raids comes from its fighters' **bravery and aggression** (replaces `raid_temper`). Raiders break off when the party's nerve breaks. Details: [director_locks_2026_10.md](director_locks_2026_10.md) §3, §4, and §11. Where this file still says "not larger", that is today's code, not the rule.  
-**Grudge expiry (2026-10-31):** blood and theft no longer expire on a timer. They stay open until answered. The names that outlive the pressure live in [story_data.md](story_data.md) §8. The 60-second gap between raids is unchanged.  
-**Feud target (2026-11-04):** if several bloods are open, march on the worst kill score among neighbors they can beat. One death still answers the oldest blood. [director_locks_2026_10.md](director_locks_2026_10.md) §11.  
-**Odds gate (2026-11-04):** the brain starts a raid or a blood feud only when it thinks it can win. Opportunity, distance, and winnability weigh more than the feud. A rival can tip a close call. A rival cannot force a suicide march. The blunt “they have more men, never raid” skip stays retired. The old score table stays retired. The cutoff is not a chosen number yet.  
+**Locked (2026-10-13, refined 2026-11-04); odds gate built:** there is no blunt “more men than us, never raid” rule. A bigger camp can be hit when the odds look good. A march still starts only when the brain thinks it can win (opportunity, distance, winnability) via `RaidMotivePicker.evaluate_odds_gate`. How often a clan raids comes from its fighters' **bravery and aggression** (replaces `raid_temper` — still pending). Raiders break off when the party's nerve breaks. Details: [director_locks_2026_10.md](director_locks_2026_10.md) §3, §4, and §11.  
+**Grudge expiry (2026-10-31):** blood and theft no longer expire on a timer. They stay open until answered. The names that outlive the pressure live in [story_data.md](story_data.md) §8. The 60-second gap between raids is unchanged. *(Picker still uses `raid_grudge_sec` timer until that step ships.)*  
+**Feud target (2026-11-04):** if several bloods are open, march on the worst kill score among neighbors they can beat. One death still answers the oldest blood. [director_locks_2026_10.md](director_locks_2026_10.md) §11. *(Worst-score pick still pending; gate already blocks suicide marches.)*  
+**Odds gate (2026-11-04, code shipped):** the brain starts a raid or a blood feud only when it thinks it can win. Opportunity, distance, and winnability weigh more than the feud. A rival can tip a close call. A rival cannot force a suicide march. Blunt `outnumbered` skip is retired (`bad_odds` when nobody passes). The old score table stays retired. Cutoff knobs live in `DEFAULT_TUNE` / ClanBrainTuningConfig — measure in play.  
 **Related:** `bible/hunting.md`, `bible/trade.md` (neighbor list is the road; trade is not built), [story_data.md](story_data.md)
 
 ---
@@ -42,7 +42,7 @@ ClanBrain (WHEN to raid)          RaidState (HOW to raid)
 
 One raid has one motive and one goal. The first motive that is fully true wins. The others do not add points, and they do not cancel it. A neighbor merely existing is not a reason to march.
 
-The target comes from `get_neighbor_claims()` (the same list as defense and, later, trade). Equal size may be attacked. **Today's code:** a larger camp is never the target. **Locked:** that blunt skip is retired. A bigger camp can be hit when the odds look good (weak, shamed, or short of defenders). A smaller camp is left alone when the march is long or the fight looks like a loss. See the odds gate below.
+The target comes from `get_neighbor_claims()` (the same list as defense and, later, trade). Equal size may be attacked. The blunt “never larger” skip is retired. A bigger camp can be hit when the odds look good (weak, shamed, or short of defenders). A smaller camp is left alone when the march is long or the fight looks like a loss. See the odds gate below.
 
 ### Hard stops
 
@@ -51,7 +51,7 @@ If any of these is true, no motive is considered. Each prints one `RAID_SKIP` an
 | Skip | Rule |
 |------|------|
 | `too_few` | Fewer than 6 living fighters. Corpses are not a warband. That clan hunts. |
-| `outnumbered` | Every listed neighbor has more living fighters than we do. **Retired as a blunt rule. Still in code.** Replaced by the odds gate, which can still refuse a bigger camp when the fight looks unwinnable. |
+| `bad_odds` | No listed neighbor passes the odds gate (winnability / distance / opportunity). Replaces retired blunt `outnumbered`. |
 | `alert` | Someone is already fighting us. |
 | `hunting` | A hunt is still out. |
 | `cooldown` | Less than 60 seconds since the **last raid ended** (not since it started). |
@@ -67,10 +67,10 @@ Clan morale under 30 still calls off a raid that has already started.
 | Order | Why | When it is true | Who they hit |
 |-------|-----|-----------------|--------------|
 | 1 | `blood` | A named neighbor killed our people, and that neighbor passes the odds gate. The grudge stays open until answered (below) even when the gate says no. It does not expire on a timer. Morale is at least 30. The 60-second cooldown still blocks a new raid from starting. | If several bloods pass the gate, the neighbor with the **worst open score**. If the worst rival fails the gate, skip them. Do not suicide. |
-| 2 | `theft` | A named neighbor took a woman or an animal (`stole` wrong recorded **when the prize is taken**, not when she crosses the claim edge). Stays open until answered, even if the odds gate says no today. Morale is at least 30. | That neighbor, if they pass the odds gate and still hold the matching prize (`has_woman` / `has_animal`). Else `no_prize`. Code still also skips a larger camp. |
-| 3 | `food` | The pantry is under the hunger line and the warband is intact. The 3-day comfort bar does not apply. Morale is at least 30. | Closest listed neighbor who passes the odds gate **and** `has_food`. Else `no_prize`. Code still also skips a larger camp. |
-| 4 | `thin` | We are not hungry. Morale is at least 50. A listed neighbor has half our living fighters or fewer. | That thin camp, for **our** sharpest need (women short of Living Hut slots, else animals short of Animal pen slots, else food) if they can supply it. Else `no_prize`. |
-| 5 | `restless` | Pantry has at least 3 days. Morale is at least 70. A long quiet stretch with no fight and no march. | Closest listed neighbor who passes the odds gate. Code still also skips a larger camp. |
+| 2 | `theft` | A named neighbor took a woman or an animal (`stole` wrong recorded **when the prize is taken**, not when she crosses the claim edge). Stays open until answered, even if the odds gate says no today. Morale is at least 30. | That neighbor, if they pass the odds gate and still hold the matching prize (`has_woman` / `has_animal`). Else `no_prize`. |
+| 3 | `food` | The pantry is under the hunger line and the warband is intact. The 3-day comfort bar does not apply. Morale is at least 30. | Closest listed neighbor who passes the odds gate **and** `has_food`. Else `no_prize`. |
+| 4 | `thin` | We are not hungry. Morale is at least 50. A listed neighbor has half our living fighters or fewer. | That thin camp (must also pass the odds gate), for **our** sharpest need (women short of Living Hut slots, else animals short of Animal pen slots, else food) if they can supply it. Else `no_prize`. |
+| 5 | `restless` | Pantry has at least 3 days. Morale is at least 70. A long quiet stretch with no fight and no march. | Closest listed neighbor who passes the odds gate. |
 
 Blood and theft remember a clan name, a kind (`killed` or `stole`), and a time. The player-facing names of the deed-doers, kept after this pressure clears, are a rival mark in [story_data.md](story_data.md) §8. Restless reads the last time we fought or marched. Nothing else is a score.
 
@@ -120,7 +120,7 @@ One line per fact (mirrored on `PlaytestInstrumentor` where noted): `RAID_SKIP`,
 
 **Locked (2026-10-13):** `raid_temper` is replaced by the average **bravery and aggression** of the clan's fighters, tilted by the leader. Bold men volunteer for raids and timid men stay home. See [director_locks_2026_10.md](director_locks_2026_10.md) §4. The table below describes today's stub.
 
-`raid_temper` is one number from -1 peaceful to +1 warlike. It stays 0 until traits write it. Food, blood, and theft ignore it. It does not open `too_few`, `outnumbered`, `alert`, `hunting`, or `cooldown`.
+`raid_temper` is one number from -1 peaceful to +1 warlike. It stays 0 until traits write it. Food, blood, and theft ignore it. It does not open `too_few`, `bad_odds`, `alert`, `hunting`, or `cooldown`.
 
 | Temper | Optional marches |
 |--------|------------------|
@@ -158,7 +158,7 @@ The brain asks three questions, in this order of weight:
 
 A feud adds weight on that neighbor and can tip a close call. If the first question is no, the feud does not override it. The grudge stays open. They sit, or they hit a different neighbor who does pass the gate.
 
-The cutoff for “good odds” is not a number yet. Measure it in play. Do not bring back the old weighted raid-score table.
+Cutoffs ship as tunable constants (`raid_odds_*` in `raid_motive_picker.gd` / ClanBrainTuningConfig). Measure them in play. Do not bring back the old weighted raid-score table.
 
 ### Removed (do not reintroduce without a design pass)
 
