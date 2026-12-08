@@ -4,23 +4,17 @@
 
 Git remote: **`salemraven/stoneageclans`**. Godot root = folder with **`project.godot`**.
 
-### Pinned agents (Dev, Bible, NPCs, GRILL, UI, …)
+### Open every session
 
-Those pins are tied to the **soc planning** workspace file — open this every session for those chats:
+`File → Open Workspace from File…` → **`stoneageclans.code-workspace`** (this repo).
 
-`File → Open Workspace from File…` →
+Agents → **Workspaces** → **Stone Age Clans** → **Pinned** (Dev, Bible, NPCs, GRILL, …).
 
-**`~/Desktop/soc planning/StoneAgeClans.code-workspace`**
+Agents → **Projects** → **Stone Age Clans** (cloud coordinator for this repo — not “Game Systems Audit”).
 
-Agents sidebar → **Workspaces** → **StoneAgeClans** → **Pinned**.
+If the sidebar looks wrong after a Cursor update: **Cmd+Q**, then:
 
-If Pinned is empty after an update: **quit Cursor (Cmd+Q)**, then run:
-
-`python3 tools/restore_soc_planning_pinned_workspace.py`
-
-### Optional: repo-only workspace
-
-**`stoneageclans.code-workspace`** (this repo) works for code-only sessions; pins may not show there. Prefer **soc planning** workspace above for daily agent work.
+`python3 tools/fix_cursor_stoneageclans_home.py`
 
 ---
 
