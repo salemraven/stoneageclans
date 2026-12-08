@@ -24,7 +24,7 @@ The rally distance stays today’s ~**1500 px** until that number is changed on 
 |------------|----------|
 | **Call + party type** | Horn → Follow / Raid / Hunt (first circle) |
 | **Formations & stances** | Second menu per party type; speed/leash tuning later |
-| **Raid goal** | When **Raid** is chosen: **TAKE HERD**, **TAKE GOODS**, **ATTACK MEN**, **BURN FLAG** ([earlygame_vision.md](earlygame_vision.md) §4) — same flow, not a separate raid screen |
+| **Raid goal** | When **Raid** is chosen: **TAKE HERD**, **TAKE GOODS**, **ATTACK MEN**, **BURN FLAG** ([earlygame_vision.md](earlygame_vision.md) §4) — same flow, not a separate raid screen. **Cordage STEAL** ships with this pass ([director_locks_2026_10.md](director_locks_2026_10.md) §19). |
 | **First-contact standoff** | Before a fight (no grudge): primitive choices **back off / hold / threaten** for the player clan — same UI family when the player is leading fighters ([director_locks_2026_10.md](director_locks_2026_10.md) §3 first contact) |
 | **Break** | On every second menu; **B** key |
 

@@ -1,6 +1,6 @@
 # Director locks — October 2026 interview
 
-**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–12** on **2026-12-07 / 2026-12-08** (§13–§17). This is design, not code. Each row says what the code does today.
+**Status:** Design locks agreed with the director on **2026-10-13**, plus **The Land** on **2026-10-18** (§10), plus the **memory system** on **2026-10-31** (§5), plus **clan feuds** on **2026-11-04** (§11), plus **eight core attributes**, **perks**, and **fight or flight** vocabulary on **2026-11-04** (§4, §12, [fight_or_flight.md](fight_or_flight.md)), plus **grill Round 7–13** on **2026-12-07 / 2026-12-08** (§13–§19). This is design, not code. Each row says what the code does today.
 **Wins over:** `bible.md`, `raid.md`, `ai_clan_brain.md`, `economy_catalog.md`, `production_tiers.md`, `clan_founding_and_exile.md`, and `leader_hut.md` wherever they disagree with this file. Those docs now point here.
 **Does not override:** `systems/*_canon.md` locks that this file does not mention.
 **Story record details:** [story_data.md](story_data.md).
@@ -86,7 +86,7 @@ Full spec: [story_data.md](story_data.md). The **2026-10-31** bullets replace th
 | **Human player cap (v1):** **no hard cap** — sim cost grows until the host kicks someone or performance hurts (Round 8, 2026-12-07). | pending |
 | **First MP map:** **authored island only** — do not ship first multiplayer foundation on the current procedural chunk map; wait for island Phase 5 ([island_map.md](island_map.md), [environment_goal.md](environment_goal.md)). | pending |
 | **Phase promoted now:** story-data logging. Everything else on the roadmap keeps its place. | n/a |
-| **Day and night, and exhaustion:** deferred until right after lineage and daughters. | n/a |
+| **Day and night, and exhaustion:** **deferred** until **island map + MP foundation** are stable — not tied to daughters v1 (Round 13, 2026-12-08). | n/a |
 
 This changes [roadmap_2026.md](roadmap_2026.md). Multiplayer was phase 6 and now comes right after story data. See §9.
 
@@ -139,6 +139,15 @@ Player camp: **ClanBrain does not** pick raid targets for you — you raid via *
 ## 18. Dormancy arrival (2026-12-08, Round 12)
 
 When the player walks into an AI camp, people are **already mid-chore** from the dormant **record** — not a totem pop-in wave. Aligns [dormancy.md](dormancy.md) goal paragraph. Staggered wake remains a **perf** fallback only if playtests require it.
+
+## 19. Build order & presentation (2026-12-08, Round 13)
+
+| Lock | Code |
+|------|------|
+| **No living son at player death:** play passes to **oldest clansman** immediately (same as heir table §1). | pending |
+| **Cordage STEAL** (TAKE HERD raid goal): ships **with Party UI + four raid verbs**, not before ([party_ui.md](party_ui.md), [earlygame_vision.md](earlygame_vision.md) §4). | pending |
+| **WIPE / flag destroy:** attacker must **loot/extract** first — unstolen goods in claim/buildings are **deleted** when the flag falls ([earlygame_vision.md](earlygame_vision.md) §4). | pending |
+| **Rival / feud names in world:** fighters you have **story reason** to know (feud list, raid beats, stamped rival) show an **overhead name tag** in addition to clan screen — not a full AI diary (Round 13). Extends [story_data.md](story_data.md) §8 rival marks. | pending |
 
 ## 9. Known risks
 
