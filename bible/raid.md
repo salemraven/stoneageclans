@@ -113,6 +113,7 @@ One line per fact (mirrored on `PlaytestInstrumentor` where noted): `RAID_SKIP`,
 ### Proof gates
 
 - `tools/raid_motive_verify.gd` → `RAID_MOTIVE_OK` (start rules, prize states, food goal, no direct herd in loose capture path).
+- `tools/test_raid_nerve.gd` → `RAID_NERVE_OK` (`raid_joined` fear nudges, Attack/Guard courage, `RAID_BREAK`).
 - Headless `--raid-decision-proof` with `--ai-combat-observe` → `RAID_DECISION_PROOF_OK` with `RAID_START why=food` or a real `RAID_SKIP` (not `hungry` / score / `eager_raid`; `no_prize` allowed).
 - Headless `--raid-capture-proof` with `--ai-combat-observe` → forced theft `take_women`; must log in order: `RAID_START why=theft goal=take_women`, `RAID_GOAL` (Living Hut), `RAID_BUILDING_DOWN`, `RAID_CAPTURE`, `RAID_WRONG kind=stole`, `NPC … joined clan … (entered herder's land claim)`, `RAID_PRIZE state=joined`, `RAID_GOAL_DONE`, then `RAID_CAPTURE_PROOF_OK`. Raid leader must not sit in `herd_wildnpc` during the march.
 

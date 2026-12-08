@@ -2,7 +2,7 @@
 
 **Status:** **Core is built** (`scripts/combat/morale_bar.gd`, used for flight in fights; bravery shifts the flight line). The player-facing UI bar is **not** built. Replaces the split between `fight_flight` score-at-zero and the climbing `rout_meter`.
 
-**Superseded for player model (2026-12-07):** Director chose **one bipolar fight/flight meter** (full = fight, empty = flight). This file describes the **built** `morale_bar.gd` flight side until code merges. Glossary: [fight_or_flight.md](../fight_or_flight.md). **Bravery** tunes fill/drain; clan raid appetite averages **Bravery core**. Today the raid nudge in code never lowers a `raid_joined` man's bar, which must change.
+**Superseded for player model (2026-12-07):** Director chose **one bipolar fight/flight meter** (full = fight, empty = flight). This file describes the **built** `morale_bar.gd` flight side until code merges. Glossary: [fight_or_flight.md](../fight_or_flight.md). **Bravery** tunes fill/drain; clan raid appetite averages **Bravery core**. **`raid_joined` fear immunity removed** — raiders take combat fear nudges; Attack/Guard still add courage; break logs `RAID_BREAK`.
 
 **Clan vs fighter:** This doc is **per clansman** in combat. The **ClanBrain** has a separate **clan morale bar** (strategy, defection, raid appetite) — `ai_clan_brain.md` § Clan identity · `wiki/terms/morale-bar-clan.md`.
 

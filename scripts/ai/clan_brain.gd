@@ -4244,9 +4244,19 @@ static func on_raider_break(npc: Node) -> void:
 			return
 	npc.set_meta("clan_morale_break_flee_until", flee_until)
 	var clan: String = str(npc.get("clan_name")) if npc.get("clan_name") != null else ""
-	var brain: ClanBrain = _brain_for_clan_name(clan, npc.get_tree())
+	var name_s: String = _npc_display_name(npc)
+	var MoraleBarScript = preload("res://scripts/combat/morale_bar.gd")
+	var bar: float = MoraleBarScript.current(npc)
+	var line: float = MoraleBarScript.flight_line(npc)
+	print("RAID_BREAK clan=%s name=%s bar=%.1f line=%.1f" % [clan, name_s, bar, line])
+	var tree: SceneTree = npc.get_tree() if npc.is_inside_tree() else null
+	var brain: ClanBrain = _brain_for_clan_name(clan, tree) if tree else null
 	if brain:
 		brain._apply_clan_morale_delta(CLAN_MORALE_RAIDER_BREAK, "break")
+		if brain.has_method("_notify_main_blood_proof"):
+			brain._notify_main_blood_proof(
+				"RAID_BREAK clan=%s name=%s bar=%.1f line=%.1f" % [clan, name_s, bar, line]
+			)
 
 
 func _begin_raid_retreat(reason: String) -> void:

@@ -47,7 +47,7 @@ Already locked before this interview: one building per plot, no batch system, no
 | **First contact:** a **standoff ladder** on first sighting. Freeze, arm up, then back off, hold or charge, decided by bravery, traits and how the player has behaved. It is skipped when there is a grudge, and then it is a straight fight. It works the same for AI and human clans. **Player UX:** standoff choices appear **after H** and a party is forming — auto-resolve until then (Round 10b). | pending |
 | **Famine ladder** (five visible steps, each with a warning): no pregnancies, then babies weaken, then everyone is slower and fights worse, then men desert as wild exiles who can found clans later, then deaths (babies first, breeders last). **Babies** need mother/hut + pantry — feeding ties into this ladder, not timer alone (Round 12). | pending |
 | **Mammoth:** dangerous big prey that fights back and never hunts people. High reward. Taming is deferred. | partial |
-| **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | partial. `raid_joined` men currently never lose nerve from the nudge. |
+| **Orders vs fear:** an Attack or Guard order gives a courage bonus. It does not remove fear. The weakest can still break and run, shown with the yellow `!!`. | **built** (`morale_bar` nudge applies to `raid_joined`; Attack/Guard courage; `RAID_BREAK` on flight). |
 
 ## 4. Character attributes and fight nerve
 
