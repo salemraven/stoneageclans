@@ -6,7 +6,8 @@ class_name ProceduralNose
 const TEX_W := 40
 const TEX_H := 52
 ## Baked stroke; × skin modulate reads like head/hair outline dark gray-brown (not black).
-const STROKE_RGB := Color(0.34, 0.30, 0.27, 1.0)
+## × skin modulate → ~outline dark brown on mid skin (see nose_color_sample.png).
+const STROKE_RGB := Color(0.48, 0.44, 0.40, 1.0)
 
 const _GEN_STYLE_TO_ART := {
 	"gen_stocky": "5",
@@ -34,7 +35,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
-	var key := "chevron:v2:%s" % art_id
+	var key := "chevron:v3:%s" % art_id
 	if _cache.has(key):
 		return _cache[key]
 	var params := _preset_for_art_id(art_id)
@@ -61,7 +62,7 @@ static func _preset_for_art_id(art_id: String) -> Dictionary:
 	var tip_y := 22.0
 	var top := Vector2(12.0, tip_y - spread * 0.55)
 	var bot := Vector2(12.0, tip_y + spread * 0.75)
-	var stroke := lerpf(1.0, 1.85, t)
+	var stroke := lerpf(1.35, 2.2, t)
 	var bulge := lerpf(0.0, 3.5, t)
 	match idx:
 		3:

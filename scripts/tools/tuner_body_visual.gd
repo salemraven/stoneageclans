@@ -980,14 +980,10 @@ func nose_scale_mul() -> float:
 
 
 func _resolved_nose_scale() -> Vector2:
+	## Nose width is defined in head1 texture pixels (same space as nose_local_px), not runtime pawn height.
 	var fine := maxf(0.05, _layer_layout.nose_scale_mul) if _layer_layout else 1.0
-	var body_h := float(_body_tex.get_height()) if _body_tex != null else RUNTIME_PAWN_HEIGHT_PX
-	if body_h < 1.0:
-		body_h = RUNTIME_PAWN_HEIGHT_PX
-	var pawn_scale := RUNTIME_PAWN_HEIGHT_PX / body_h
-	var head_w := PartsRegistry.nose_target_width_on_head_px() / pawn_scale
-	var tex_w := float(ProceduralNose.TEX_W)
-	var base := (head_w / tex_w) * fine
+	var head_w := PartsRegistry.nose_target_width_on_head_px()
+	var base := (head_w / float(ProceduralNose.TEX_W)) * fine
 	return Vector2.ONE * base
 
 

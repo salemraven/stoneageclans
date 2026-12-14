@@ -190,7 +190,9 @@ func _draw_sprite(target: Image, item: Dictionary) -> void:
 		return
 	piece = piece.duplicate()
 	var is_eye: bool = spr.name in ["EyeLeft", "EyeRight"]
-	var interp := Image.INTERPOLATE_CUBIC if is_eye else Image.INTERPOLATE_NEAREST
+	var interp := Image.INTERPOLATE_CUBIC
+	if spr.name == "Nose":
+		interp = Image.INTERPOLATE_BILINEAR
 	var xf := spr.global_transform
 	var sc := Vector2(xf.x.length(), xf.y.length())
 	var w := maxi(int(roundf(float(piece.get_width()) * sc.x)), 1)
