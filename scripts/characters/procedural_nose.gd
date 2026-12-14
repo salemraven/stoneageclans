@@ -1,7 +1,7 @@
 extends RefCounted
 class_name ProceduralNose
 
-## Raster nose on HeadPivot (3/4 east). Tint with skin modulate — same idea as procedural eyes.
+## Raster nose on HeadPivot (3/4 east). Interior is darker gray × skin modulate; ink outline stays black.
 
 const TEX_W := 40
 const TEX_H := 52
@@ -14,6 +14,11 @@ const _GEN_STYLE_TO_ART := {
 }
 
 static var _cache: Dictionary = {}
+
+## Multiplied with skin on the sprite. Lower than 1.0 so the nose reads on the face (not flat skin).
+const FILL_LUMINANCE := 0.45
+const OUTLINE_LUMINANCE := 0.0
+const OUTLINE_PX := 2
 
 
 static func art_id_from_texture_path(path: String) -> String:
@@ -32,7 +37,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
-	var key := art_id
+	var key := "v3:%s" % art_id
 	if _cache.has(key):
 		return _cache[key]
 	var params := _preset_for_art_id(art_id)
@@ -114,9 +119,37 @@ static func _rasterize(p: Dictionary) -> Image:
 			)
 			if a <= 0.0:
 				continue
-			var lum := 0.88
-			img.set_pixel(x, y, Color(lum, lum, lum, clampf(a, 0.0, 1.0)))
+			img.set_pixel(x, y, Color(FILL_LUMINANCE, FILL_LUMINANCE, FILL_LUMINANCE, clampf(a, 0.0, 1.0)))
+	_add_ink_outline(img, OUTLINE_PX)
 	return img
+
+
+static func _add_ink_outline(img: Image, radius: int) -> void:
+	if radius < 1:
+		return
+	var src := img.duplicate()
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in h:
+		for x in w:
+			if src.get_pixel(x, y).a > 0.45:
+				continue
+			var edge := false
+			for oy in range(-radius, radius + 1):
+				for ox in range(-radius, radius + 1):
+					if ox == 0 and oy == 0:
+						continue
+					var nx := x + ox
+					var ny := y + oy
+					if nx < 0 or ny < 0 or nx >= w or ny >= h:
+						continue
+					if src.get_pixel(nx, ny).a > 0.35:
+						edge = true
+						break
+				if edge:
+					break
+			if edge:
+				img.set_pixel(x, y, Color(OUTLINE_LUMINANCE, OUTLINE_LUMINANCE, OUTLINE_LUMINANCE, 1.0))
 
 
 static func _ellipse_a(p: Vector2, center: Vector2, radii: Vector2) -> float:
