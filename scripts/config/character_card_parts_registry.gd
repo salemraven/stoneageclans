@@ -26,7 +26,7 @@ const HAIR_TONE_IDS: Array[String] = [
 const HAIR_SHEET_SIZE := Vector2(500.0, 700.0)
 const HEAD1_SHEET_SIZE := Vector2(307.0, 350.0)
 ## Nose span on head1 at reference tune (layout `nose_scale_mul` 0.9). Calibrated to nose2 in-game.
-const NOSE_WIDTH_ON_HEAD_RATIO := 0.108
+const NOSE_WIDTH_ON_HEAD_RATIO := 0.118
 const NOSE_HALO_LUMINANCE_MAX := 0.68
 ## head1.png top-left on the locked HEAD GUIDE layer in 500×700 hair sheets.
 const HEAD_GUIDE_TOP_LEFT_IN_HAIR_PX := Vector2(96.5, 310.0)

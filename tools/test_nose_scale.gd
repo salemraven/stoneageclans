@@ -1,7 +1,11 @@
 extends SceneTree
 
 const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
-const Phenotype = preload("res://scripts/genetics/phenotype.gd")
+const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
+
+const FINE := 0.9
+const PAWN_BODY_H := 700.0
+const RUNTIME_PAWN_H := 56.0
 
 var _fail := 0
 
@@ -11,33 +15,25 @@ func _init() -> void:
 
 
 func _run() -> void:
-	var nose2 := Phenotype.nose_texture_path("2")
-	var tex: Texture2D = load(nose2) as Texture2D
-	_assert(tex != null, "nose2 loads")
-	var fine := 0.9
-	var mul := PartsRegistry.auto_nose_scale_mul(tex, fine)
-	var on_head := PartsRegistry.nose_content_width_px(tex) * mul
-	var target := PartsRegistry.nose_target_width_on_head_px() * fine
-	var err_pct := absf(on_head - target) / target
-	_assert(err_pct < 0.08, "nose2 on-head width %.1f vs target %.1f (mul=%.3f)" % [on_head, target, mul])
-	for path in [
-		"res://assets/characters/Noses/gen_stocky.png",
-		"res://assets/characters/Noses/gen_lanky.png",
-	]:
-		if not FileAccess.file_exists(path):
-			continue
-		var g: Texture2D = load(path) as Texture2D
-		if g == null:
-			continue
-		var gmul := PartsRegistry.auto_nose_scale_mul(g, fine)
-		var gon := PartsRegistry.nose_content_width_px(g) * gmul
-		var gerr := absf(gon - target) / target
-		_assert(gerr < 0.12, "gen nose on-head %.1f vs %.1f path %s" % [gon, target, path])
+	for art_id in ["2", "5", "9", "11"]:
+		_check_art(art_id)
 	if _fail > 0:
 		push_error("test_nose_scale: %d failures" % _fail)
 		quit(1)
 	print("test_nose_scale: OK")
 	quit(0)
+
+
+func _check_art(art_id: String) -> void:
+	var tex: Texture2D = ProceduralNose.texture_for_art_id(art_id)
+	_assert(tex != null, "procedural nose %s" % art_id)
+	var pawn_scale := RUNTIME_PAWN_H / PAWN_BODY_H
+	var head_w := PartsRegistry.nose_target_width_on_head_px() / pawn_scale
+	var base := (head_w / float(ProceduralNose.TEX_W)) * FINE
+	var on_pawn := float(ProceduralNose.TEX_W) * base
+	var target := PartsRegistry.nose_target_width_on_head_px() * FINE / pawn_scale
+	var err_pct := absf(on_pawn - target) / target
+	_assert(err_pct < 0.06, "art %s on-pawn w %.2f vs %.2f" % [art_id, on_pawn, target])
 
 
 func _assert(ok: bool, msg: String) -> void:

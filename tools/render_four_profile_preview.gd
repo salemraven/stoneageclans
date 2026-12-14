@@ -189,8 +189,6 @@ func _draw_sprite(target: Image, item: Dictionary) -> void:
 	if piece == null or piece.is_empty():
 		return
 	piece = piece.duplicate()
-	if spr.name == "Nose":
-		piece = PartsRegistry.crop_nose_image_for_draw(piece)
 	var is_eye: bool = spr.name in ["EyeLeft", "EyeRight"]
 	var interp := Image.INTERPOLATE_CUBIC if is_eye else Image.INTERPOLATE_NEAREST
 	var xf := spr.global_transform
@@ -201,7 +199,7 @@ func _draw_sprite(target: Image, item: Dictionary) -> void:
 	if absf(spr.global_rotation) > 0.001:
 		piece.rotate(spr.global_rotation)
 	var mod: Color = spr.modulate
-	var alpha_cut := 0.55 if spr.name == "Nose" else 0.02
+	var alpha_cut := 0.02
 	for y in piece.get_height():
 		for x in piece.get_width():
 			var c: Color = piece.get_pixel(x, y)

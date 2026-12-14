@@ -99,7 +99,7 @@ On `HeadPivot`, back to front: **head, nose, brow, hair, eyes, hat**. Eyes stay 
 
 | Part | Art | Locked place (head pixels, east-facing) |
 |------|-----|------------------------------------------|
-| Nose | `assets/characters/Noses/nose1.png`–`nose14.png` | `(19.81, -147.61)`, scale `0.9` |
+| Nose | Procedural raster per `nose` gene id `1`–`14` (paths like `nose2.png` select the id; not drawn from PNG) | `(19.81, -147.61)`, fine-tune `nose_scale_mul` `0.9` |
 | Brow | `assets/characters/Brow/brow1.png`–`brow12.png` | `(17.13, -173.5)`, scale `0.9` |
 | Eyes | Generated white oval + pupil | Left `(5.12, -179.43)`, right `(98.14, -184.33)` |
 

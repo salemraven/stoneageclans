@@ -6,6 +6,7 @@ class_name TunerBodyVisual
 const CardVisualController = preload("res://scripts/systems/card_visual_controller.gd")
 
 const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
+const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
 const BODY_DRAW_Z_INDEX := 1
 const HEAD_DRAW_Z_INDEX := 2
 const WEAPON_DRAW_Z_INDEX := 3
@@ -39,6 +40,7 @@ const EYE_DOT_TEX_PX := 64
 const RUNTIME_EYE_DIAMETER_DISPLAY_PX := 6.5
 const RUNTIME_PAWN_HEIGHT_PX := 56.0
 const EYE_DOT_MODULATE := Color(0.12, 0.1, 0.08, 1.0)
+var _nose_art_id: String = "2"
 
 @export var body_texture_path: String = PartsRegistry.BLANK_BODY_PATH
 @export var head_texture_path: String = PartsRegistry.BLANK_HEAD_PATH
@@ -919,13 +921,14 @@ func _build_nose_layer() -> void:
 	if stale:
 		stale.queue_free()
 	_nose_sprite = null
-	var tex := _load_texture(_layer_layout.nose_texture_path)
+	_nose_art_id = ProceduralNose.art_id_from_texture_path(_layer_layout.nose_texture_path)
+	var tex := ProceduralNose.texture_for_art_id(_nose_art_id)
 	if tex == null:
 		return
 	_nose_sprite = Sprite2D.new()
 	_nose_sprite.name = "Nose"
 	_nose_sprite.texture = tex
-	_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_nose_sprite.centered = true
 	_head_pivot.add_child(_nose_sprite)
 	_cache_nose_hit_box()
@@ -940,14 +943,15 @@ func _apply_nose_attachment() -> void:
 		pos.x = -pos.x
 	_nose_sprite.position = pos
 	_nose_sprite.flip_h = _facing_left()
-	_nose_sprite.scale = Vector2.ONE * nose_scale_mul()
+	_nose_sprite.scale = _resolved_nose_scale()
 
 
 func set_nose_texture_path(path: String) -> void:
 	if _layer_layout == null or path.is_empty():
 		return
 	_layer_layout.nose_texture_path = path
-	var tex := _load_texture(path)
+	_nose_art_id = ProceduralNose.art_id_from_texture_path(path)
+	var tex := ProceduralNose.texture_for_art_id(_nose_art_id)
 	if tex == null:
 		return
 	if _nose_sprite == null:
@@ -972,12 +976,19 @@ func set_nose_scale_mul(mul: float) -> void:
 
 
 func nose_scale_mul() -> float:
-	if _layer_layout == null:
-		return 1.0
-	var fine := maxf(0.05, _layer_layout.nose_scale_mul)
-	if _nose_sprite != null and _nose_sprite.texture != null:
-		return PartsRegistry.auto_nose_scale_mul(_nose_sprite.texture, fine)
-	return fine
+	return _resolved_nose_scale().x
+
+
+func _resolved_nose_scale() -> Vector2:
+	var fine := maxf(0.05, _layer_layout.nose_scale_mul) if _layer_layout else 1.0
+	var body_h := float(_body_tex.get_height()) if _body_tex != null else RUNTIME_PAWN_HEIGHT_PX
+	if body_h < 1.0:
+		body_h = RUNTIME_PAWN_HEIGHT_PX
+	var pawn_scale := RUNTIME_PAWN_HEIGHT_PX / body_h
+	var head_w := PartsRegistry.nose_target_width_on_head_px() / pawn_scale
+	var tex_w := float(ProceduralNose.TEX_W)
+	var base := (head_w / tex_w) * fine
+	return Vector2.ONE * base
 
 
 func nose_global() -> Vector2:
