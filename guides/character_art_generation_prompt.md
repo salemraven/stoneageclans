@@ -7,7 +7,7 @@ Use these when asking a **Cloud Agent**, **Cursor Composer**, or an **image mode
 - `assets/character_cards/head1.png`
 - `assets/character_cards/body1.png`
 - `assets/character_cards/hair/01hair.png` (or any hair from `hair/`)
-- `assets/characters/Noses/nose2.png`
+- `assets/characters/Noses/gen_stocky.png` (gray mask; tinted in-engine — do **not** bake skin into nose PNG)
 - `assets/characters/Brow/brow4.png`
 - `assets/character_cards/clothing/hide.png` (optional)
 

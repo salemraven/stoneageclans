@@ -1314,6 +1314,19 @@ func apply_preview_skin(skin: Color) -> void:
 		_brow_sprite.modulate = skin
 
 
+## Headless composites: open eyes, white sclera, pupils at layout color.
+func freeze_eyes_for_preview() -> void:
+	_blink_openness = 1.0
+	_blink_phase = "wait"
+	_gaze = Vector2.ZERO
+	_apply_eyes_attachment()
+	if _eye_left_sprite:
+		_eye_left_sprite.modulate = Color.WHITE
+	if _eye_right_sprite:
+		_eye_right_sprite.modulate = Color.WHITE
+	_place_pupils()
+
+
 func eyes_receipt_fields() -> Dictionary:
 	if _layer_layout == null:
 		return {}
