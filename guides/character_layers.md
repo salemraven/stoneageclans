@@ -95,7 +95,7 @@ Fixed stack (see [animation_tuner.md § Draw order](animation_tuner.md)):
 
 ### Shipped face (2026-10-17)
 
-On `HeadPivot`, back to front: **head, nose, brow, hair, eyes, hat**. Eyes stay above hair and brows so the blink stays readable. Nose and brow use the skin tint (procedural nose fill is darker gray × skin so it reads on the face; black ink outline). The eye white stays white. Only the pupil is tinted.
+On `HeadPivot`, back to front: **head, nose, brow, hair, eyes, hat**. Eyes stay above hair and brows so the blink stays readable. Nose and brow use the skin tint. Procedural nose is a single “>” stroke (dark gray in the texture × skin). The eye white stays white. Only the pupil is tinted.
 
 | Part | Art | Locked place (head pixels, east-facing) |
 |------|-----|------------------------------------------|

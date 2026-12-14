@@ -1,10 +1,12 @@
 extends RefCounted
 class_name ProceduralNose
 
-## Raster nose on HeadPivot (3/4 east). Interior is darker gray × skin modulate; ink outline stays black.
+## 3/4 east-facing nose: simple “>” stroke (two legs meeting at the tip). Tint = texture gray × skin modulate.
 
 const TEX_W := 40
 const TEX_H := 52
+## Baked stroke; × skin modulate reads like head/hair outline dark gray-brown (not black).
+const STROKE_LUM := 0.40
 
 const _GEN_STYLE_TO_ART := {
 	"gen_stocky": "5",
@@ -14,11 +16,6 @@ const _GEN_STYLE_TO_ART := {
 }
 
 static var _cache: Dictionary = {}
-
-## Multiplied with skin on the sprite. Lower than 1.0 so the nose reads on the face (not flat skin).
-const FILL_LUMINANCE := 0.45
-const OUTLINE_LUMINANCE := 0.0
-const OUTLINE_PX := 2
 
 
 static func art_id_from_texture_path(path: String) -> String:
@@ -37,126 +34,142 @@ static func art_id_from_texture_path(path: String) -> String:
 
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
-	var key := "v3:%s" % art_id
+	var key := "chevron:v1:%s" % art_id
 	if _cache.has(key):
 		return _cache[key]
 	var params := _preset_for_art_id(art_id)
-	var img := _rasterize(params)
+	var img := _rasterize_chevron(params)
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
 
 
 static func content_width_px(art_id: String) -> float:
-	return float(_preset_for_art_id(art_id).get("span_w", float(TEX_W) * 0.55))
+	var p := _preset_for_art_id(art_id)
+	var tip: Vector2 = p["tip"]
+	var top: Vector2 = p["top"]
+	return maxf(tip.x - minf(top.x, tip.x), 8.0)
 
 
 static func _preset_for_art_id(art_id: String) -> Dictionary:
-	var idx := 1
+	var idx := 2
 	if art_id.is_valid_int():
 		idx = clampi(int(art_id), 1, 14)
 	var t := float(idx - 1) / 13.0
-	## 3/4 view: bridge upper-left, bulb forward (lower-right in texture space).
-	var span_w := lerpf(14.0, 24.0, t)
-	var span_h := lerpf(12.0, 28.0, t)
-	var bridge := Vector2(14.0, 12.0)
-	var bulb := Vector2(24.0 + lerpf(-2.0, 4.0, t), 30.0 + lerpf(-4.0, 8.0, t))
-	var bridge_r := Vector2(lerpf(2.2, 4.0, t), lerpf(5.0, 10.0, t))
-	var bulb_r := Vector2(lerpf(4.0, 7.5, t), lerpf(4.5, 8.0, t))
-	## Per-id character (rough match to shipped nose variety).
+	var tip_x := lerpf(24.0, 32.0, t)
+	var spread := lerpf(8.0, 14.0, t)
+	var tip_y := 22.0
+	var top := Vector2(12.0, tip_y - spread * 0.55)
+	var bot := Vector2(12.0, tip_y + spread * 0.75)
+	var stroke := lerpf(1.35, 2.4, t)
+	var bulge := lerpf(0.0, 3.5, t)
 	match idx:
 		3:
-			span_w = 22.0
-			span_h = 14.0
-			bridge = Vector2(15.0, 14.0)
-			bulb = Vector2(26.0, 22.0)
-			bridge_r = Vector2(3.0, 6.0)
-			bulb_r = Vector2(7.0, 6.0)
+			tip_x = 30.0
+			spread = 13.0
+			stroke = 2.5
+			bulge = 1.0
 		5:
-			span_w = 20.0
-			span_h = 16.0
-			bridge = Vector2(16.0, 13.0)
-			bulb = Vector2(25.0, 24.0)
-			bridge_r = Vector2(3.5, 5.5)
-			bulb_r = Vector2(6.5, 7.0)
+			tip_x = 27.0
+			spread = 11.0
+			stroke = 2.2
+			bulge = 4.0
 		9:
-			span_w = 13.0
-			span_h = 26.0
-			bridge = Vector2(17.0, 10.0)
-			bulb = Vector2(21.0, 34.0)
-			bridge_r = Vector2(2.2, 9.0)
-			bulb_r = Vector2(3.8, 5.5)
+			tip_x = 33.0
+			spread = 9.0
+			top = Vector2(14.0, 10.0)
+			bot = Vector2(15.0, 38.0)
+			stroke = 1.5
+			bulge = 2.0
 		11:
-			span_w = 11.0
-			span_h = 22.0
-			bridge = Vector2(18.0, 12.0)
-			bulb = Vector2(22.0, 30.0)
-			bridge_r = Vector2(1.8, 8.0)
-			bulb_r = Vector2(3.2, 4.8)
+			tip_x = 31.0
+			spread = 7.0
+			stroke = 1.25
+			bulge = 0.5
 	return {
-		"span_w": span_w,
-		"span_h": span_h,
-		"bridge": bridge,
-		"bulb": bulb,
-		"bridge_r": bridge_r,
-		"bulb_r": bulb_r,
+		"tip": Vector2(tip_x, tip_y),
+		"top": top,
+		"bot": bot,
+		"stroke": stroke,
+		"bulge": bulge,
 	}
 
 
-static func _rasterize(p: Dictionary) -> Image:
+static func _rasterize_chevron(p: Dictionary) -> Image:
 	var img := Image.create(TEX_W, TEX_H, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	var bridge: Vector2 = p["bridge"]
-	var bulb: Vector2 = p["bulb"]
-	var bridge_r: Vector2 = p["bridge_r"]
-	var bulb_r: Vector2 = p["bulb_r"]
-	for y in TEX_H:
-		for x in TEX_W:
-			var pt := Vector2(float(x) + 0.5, float(y) + 0.5)
-			var a := maxf(
-				_ellipse_a(pt, bridge, bridge_r),
-				_ellipse_a(pt, bulb, bulb_r)
-			)
-			if a <= 0.0:
-				continue
-			img.set_pixel(x, y, Color(FILL_LUMINANCE, FILL_LUMINANCE, FILL_LUMINANCE, clampf(a, 0.0, 1.0)))
-	_add_ink_outline(img, OUTLINE_PX)
+	var tip: Vector2 = p["tip"]
+	var top: Vector2 = p["top"]
+	var bot: Vector2 = p["bot"]
+	var half_w: float = float(p["stroke"]) * 0.5
+	var bulge: float = float(p["bulge"])
+	var col := Color(STROKE_LUM, STROKE_LUM, STROKE_LUM, 1.0)
+	if bulge > 0.1:
+		_stroke_bezier(img, top, tip, _outward_ctrl(top, tip, bulge), half_w, col)
+		_stroke_bezier(img, tip, bot, _outward_ctrl(tip, bot, bulge), half_w, col)
+	else:
+		_stroke_segment(img, top, tip, half_w, col)
+		_stroke_segment(img, tip, bot, half_w, col)
 	return img
 
 
-static func _add_ink_outline(img: Image, radius: int) -> void:
-	if radius < 1:
-		return
-	var src := img.duplicate()
+static func _outward_ctrl(a: Vector2, b: Vector2, bulge: float) -> Vector2:
+	var mid := (a + b) * 0.5
+	var dir := (b - a).normalized()
+	var n := Vector2(-dir.y, dir.x)
+	return mid + n * bulge
+
+
+static func _stroke_segment(img: Image, a: Vector2, b: Vector2, half_w: float, col: Color) -> void:
+	var steps := maxi(int(ceilf(a.distance_to(b) * 2.0)), 1)
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		_stamp_disk(img, a.lerp(b, t), half_w, col)
+
+
+static func _stroke_bezier(img: Image, a: Vector2, b: Vector2, ctrl: Vector2, half_w: float, col: Color) -> void:
+	var steps := maxi(int(ceilf(a.distance_to(b) * 2.5)), 4)
+	var prev := a
+	for i in range(1, steps + 1):
+		var t := float(i) / float(steps)
+		var u := 1.0 - t
+		var pt := u * u * a + 2.0 * u * t * ctrl + t * t * b
+		_stroke_segment(img, prev, pt, half_w, col)
+		prev = pt
+
+
+static func _stamp_disk(img: Image, center: Vector2, half_w: float, col: Color) -> void:
 	var w := img.get_width()
 	var h := img.get_height()
-	for y in h:
-		for x in w:
-			if src.get_pixel(x, y).a > 0.45:
+	var r := half_w + 0.75
+	var x0 := maxi(int(floorf(center.x - r)), 0)
+	var y0 := maxi(int(floorf(center.y - r)), 0)
+	var x1 := mini(int(ceilf(center.x + r)), w - 1)
+	var y1 := mini(int(ceilf(center.y + r)), h - 1)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var d := Vector2(float(x) + 0.5, float(y) + 0.5).distance_to(center)
+			if d > half_w + 0.65:
 				continue
-			var edge := false
-			for oy in range(-radius, radius + 1):
-				for ox in range(-radius, radius + 1):
-					if ox == 0 and oy == 0:
-						continue
-					var nx := x + ox
-					var ny := y + oy
-					if nx < 0 or ny < 0 or nx >= w or ny >= h:
-						continue
-					if src.get_pixel(nx, ny).a > 0.35:
-						edge = true
-						break
-				if edge:
-					break
-			if edge:
-				img.set_pixel(x, y, Color(OUTLINE_LUMINANCE, OUTLINE_LUMINANCE, OUTLINE_LUMINANCE, 1.0))
+			var a := col.a * clampf(half_w + 0.65 - d, 0.0, 1.0)
+			var cur: Color = img.get_pixel(x, y)
+			_blend_px(img, x, y, Color(col.r, col.g, col.b, a), cur)
 
 
-static func _ellipse_a(p: Vector2, center: Vector2, radii: Vector2) -> float:
-	if radii.x < 0.01 or radii.y < 0.01:
-		return 0.0
-	var q := Vector2((p.x - center.x) / radii.x, (p.y - center.y) / radii.y)
-	var edge := 1.0 - q.length()
-	if edge <= 0.0:
-		return 0.0
-	return clampf(edge * minf(radii.x, radii.y) * 0.48, 0.0, 1.0)
+static func _blend_px(img: Image, x: int, y: int, src: Color, dst: Color) -> void:
+	var a: float = src.a
+	if a <= 0.0:
+		return
+	if dst.a <= 0.0:
+		img.set_pixel(x, y, src)
+		return
+	img.set_pixel(
+		x,
+		y,
+		Color(
+			dst.r * (1.0 - a) + src.r * a,
+			dst.g * (1.0 - a) + src.g * a,
+			dst.b * (1.0 - a) + src.b * a,
+			clampf(dst.a + a * (1.0 - dst.a), 0.0, 1.0)
+		)
+	)
