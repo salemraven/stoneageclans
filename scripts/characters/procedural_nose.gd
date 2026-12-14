@@ -6,7 +6,7 @@ class_name ProceduralNose
 const TEX_W := 40
 const TEX_H := 52
 ## Baked stroke; × skin modulate reads like head/hair outline dark gray-brown (not black).
-const STROKE_LUM := 0.40
+const STROKE_RGB := Color(0.34, 0.30, 0.27, 1.0)
 
 const _GEN_STYLE_TO_ART := {
 	"gen_stocky": "5",
@@ -34,7 +34,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
-	var key := "chevron:v1:%s" % art_id
+	var key := "chevron:v2:%s" % art_id
 	if _cache.has(key):
 		return _cache[key]
 	var params := _preset_for_art_id(art_id)
@@ -61,18 +61,18 @@ static func _preset_for_art_id(art_id: String) -> Dictionary:
 	var tip_y := 22.0
 	var top := Vector2(12.0, tip_y - spread * 0.55)
 	var bot := Vector2(12.0, tip_y + spread * 0.75)
-	var stroke := lerpf(1.35, 2.4, t)
+	var stroke := lerpf(1.0, 1.85, t)
 	var bulge := lerpf(0.0, 3.5, t)
 	match idx:
 		3:
 			tip_x = 30.0
 			spread = 13.0
-			stroke = 2.5
+			stroke = 1.75
 			bulge = 1.0
 		5:
 			tip_x = 27.0
 			spread = 11.0
-			stroke = 2.2
+			stroke = 1.55
 			bulge = 4.0
 		9:
 			tip_x = 33.0
@@ -103,7 +103,7 @@ static func _rasterize_chevron(p: Dictionary) -> Image:
 	var bot: Vector2 = p["bot"]
 	var half_w: float = float(p["stroke"]) * 0.5
 	var bulge: float = float(p["bulge"])
-	var col := Color(STROKE_LUM, STROKE_LUM, STROKE_LUM, 1.0)
+	var col := STROKE_RGB
 	if bulge > 0.1:
 		_stroke_bezier(img, top, tip, _outward_ctrl(top, tip, bulge), half_w, col)
 		_stroke_bezier(img, tip, bot, _outward_ctrl(tip, bot, bulge), half_w, col)
