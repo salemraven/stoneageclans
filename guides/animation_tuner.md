@@ -348,6 +348,7 @@ The tuner stays **one scrollable left panel**. New capabilities add **sections**
 | **Animation** | Holdable · Category · Variant · Play · Bake | Taunt, Ranged, bow/sling |
 | **Morphology** | Arm length · arm thickness · **H** head pin | Body scale · head scale · neck offset spinboxes |
 | **Cosmetic layers** *(planned, same panel)* | — | Eyes, hair, nose, clothing preview slots |
+| **Procedural nose (Dec 2025)** | [tuner_handoff_procedural_nose.md](tuner_handoff_procedural_nose.md) | `>` stroke, tuner N-handle + size slider; branch `cursor/character-art-prompts-0ffc` |
 | **Weapon angle** | Angle spin (0–360°) | Compass rotation around grip pivot for the active pose row (club swing tuning on Attack) |
 
 **UI = one panel. Disk = two save types** (see below). Morphology must not be duplicated into every `spear_clansmen_1.tres` — genetics needs one place to read/write shape.
