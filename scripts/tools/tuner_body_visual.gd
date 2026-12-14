@@ -480,6 +480,10 @@ func get_hair_sprite() -> Sprite2D:
 	return _hair_sprite
 
 
+func get_brow_sprite() -> Sprite2D:
+	return _brow_sprite
+
+
 func is_facing_right() -> bool:
 	return not _facing_left()
 
@@ -970,7 +974,10 @@ func set_nose_scale_mul(mul: float) -> void:
 func nose_scale_mul() -> float:
 	if _layer_layout == null:
 		return 1.0
-	return maxf(0.05, _layer_layout.nose_scale_mul)
+	var fine := maxf(0.05, _layer_layout.nose_scale_mul)
+	if _nose_sprite != null and _nose_sprite.texture != null:
+		return PartsRegistry.auto_nose_scale_mul(_nose_sprite.texture, fine)
+	return fine
 
 
 func nose_global() -> Vector2:

@@ -1,5 +1,7 @@
 extends SceneTree
-## JPG gray noses → trim, grayscale mask sized like nose2, for skin modulate in game.
+## AI nose JPGs → grayscale masks (no halo) sized for auto_nose_scale_mul in PartsRegistry.
+
+const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
 
 const JOBS := [
 	["gen_nose_stocky", "gen_stocky.png"],
@@ -8,63 +10,40 @@ const JOBS := [
 	["gen_nose_narrow", "gen_narrow.png"],
 ]
 
-const REF_NOSE := "res://assets/characters/Noses/nose2.png"
-
 
 func _init() -> void:
-	var target := _reference_nose_size()
 	for job in JOBS:
-		_import_one(str(job[0]), str(job[1]), target)
+		_import_one(str(job[0]), str(job[1]))
 	quit(0)
 
 
-func _reference_nose_size() -> Vector2i:
-	## nose2.png has a light JPEG-style halo in the file — cap to in-game read size.
-	return Vector2i(44, 52)
-
-
-func _import_one(stem: String, out_name: String, target: Vector2i) -> void:
+func _import_one(stem: String, out_name: String) -> void:
 	var jpg := "/opt/cursor/artifacts/assets/%s.jpg" % stem
 	var out := "res://assets/characters/Noses/%s" % out_name
-	var img := Image.load_from_file(jpg)
-	if img == null:
+	var raw := Image.load_from_file(jpg)
+	if raw == null:
 		push_error("missing %s" % jpg)
 		return
-	img.convert(Image.FORMAT_RGBA8)
+	var img: Image = PartsRegistry.normalize_nose_image_for_import(raw)
+	var halo: int = _count_halo_pixels(img)
+	if halo > 8:
+		push_warning("%s still has %d halo pixels — re-export art" % [out_name, halo])
+	img.save_png(ProjectSettings.globalize_path(out))
+	print("wrote %s size=%s halo_px=%d target_head_w=%.1f" % [
+		out,
+		img.get_size(),
+		halo,
+		PartsRegistry.nose_target_width_on_head_px(),
+	])
+
+
+func _count_halo_pixels(img: Image) -> int:
+	var n := 0
 	for y in img.get_height():
 		for x in img.get_width():
-			var c := img.get_pixel(x, y)
-			var gray := (c.r + c.g + c.b) / 3.0
-			if c.r < 0.10 and c.g < 0.10 and c.b < 0.10:
-				img.set_pixel(x, y, Color(0, 0, 0, 0))
+			var c: Color = img.get_pixel(x, y)
+			if c.a < 0.1:
 				continue
-			if gray > 0.82:
-				img.set_pixel(x, y, Color(0, 0, 0, 0))
-				continue
-			var a := c.a
-			if gray < 0.22:
-				a = clampf((0.35 - gray) * 4.0, 0.0, 1.0)
-			img.set_pixel(x, y, Color(gray, gray, gray, a))
-	var used := img.get_used_rect()
-	if used.size.x > 0 and used.size.y > 0:
-		img = img.get_region(used)
-	_remove_fringe_halo(img)
-	var tw := maxi(target.x, 8)
-	var th := maxi(target.y, 8)
-	img.resize(tw, th, Image.INTERPOLATE_LANCZOS)
-	img.save_png(ProjectSettings.globalize_path(out))
-	print("wrote ", out, " size=", img.get_size(), " ref=", target)
-
-
-func _remove_fringe_halo(img: Image) -> void:
-	var w := img.get_width()
-	var h := img.get_height()
-	for _pass in 2:
-		var copy := img.duplicate()
-		for y in h:
-			for x in w:
-				var c: Color = copy.get_pixel(x, y)
-				if c.a < 0.05:
-					continue
-				if c.r > 0.72 and c.g > 0.72 and c.b > 0.72:
-					img.set_pixel(x, y, Color(0, 0, 0, 0))
+			if c.r > 0.62 and c.g > 0.62 and c.b > 0.62:
+				n += 1
+	return n

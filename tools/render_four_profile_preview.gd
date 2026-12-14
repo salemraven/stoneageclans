@@ -48,7 +48,7 @@ func _run() -> void:
 		var layout := PartsRegistry.clone_layout(PartsRegistry.get_layout())
 		layout.hair_texture_path = PartsRegistry.hair_texture_path_for_id(int(p["hair_id"]))
 		layout.nose_texture_path = str(p["nose_path"])
-		layout.nose_scale_mul = 0.9
+		layout.nose_scale_mul = 1.0  ## Fine-tune × auto_nose_scale_mul in TunerBodyVisual
 		layout.brow_texture_path = Phenotype.brow_texture_path(str(p["brow_id"]))
 		layout.eye_scale_mul = float(p["eye_scale_mul"])
 		layout.eye_aspect = float(p["eye_aspect"])
@@ -61,11 +61,15 @@ func _run() -> void:
 			body_spr.visible = false
 		visual.call("apply_body_build_scale", Vector2.ONE, p["head_scale"] as Vector2)
 		visual.call("apply_preview_skin", p["skin"] as Color)
+		var hair_col: Color = PartsRegistry.hair_tone_to_color(str(p["hair_tone"]))
+		var brow: Sprite2D = visual.call("get_brow_sprite") as Sprite2D
+		if brow:
+			brow.modulate = hair_col
 		visual.call("set_eye_scale_mul", float(p["eye_scale_mul"]))
 		visual.call("freeze_eyes_for_preview")
 		var hair: Sprite2D = visual.call("get_hair_sprite") as Sprite2D
 		if hair:
-			hair.modulate = PartsRegistry.hair_tone_to_color(str(p["hair_tone"]))
+			hair.modulate = hair_col
 
 	await process_frame
 	await process_frame
@@ -171,7 +175,7 @@ func _z_for(spr: Sprite2D) -> int:
 func _gather_drawables(node: Node, out: Array[Dictionary]) -> void:
 	if node is Sprite2D:
 		var spr := node as Sprite2D
-		if spr.name in ["BodySprite", "HideClothing"]:
+		if spr.name in ["BodySprite", "HideClothing", "Pupil"]:
 			return
 		if spr.visible and spr.texture:
 			out.append({"sprite": spr, "z": _z_for(spr)})
@@ -185,7 +189,9 @@ func _draw_sprite(target: Image, item: Dictionary) -> void:
 	if piece == null or piece.is_empty():
 		return
 	piece = piece.duplicate()
-	var is_eye: bool = spr.name in ["EyeLeft", "EyeRight", "Pupil"]
+	if spr.name == "Nose":
+		piece = PartsRegistry.crop_nose_image_for_draw(piece)
+	var is_eye: bool = spr.name in ["EyeLeft", "EyeRight"]
 	var interp := Image.INTERPOLATE_CUBIC if is_eye else Image.INTERPOLATE_NEAREST
 	var xf := spr.global_transform
 	var sc := Vector2(xf.x.length(), xf.y.length())
@@ -195,19 +201,65 @@ func _draw_sprite(target: Image, item: Dictionary) -> void:
 	if absf(spr.global_rotation) > 0.001:
 		piece.rotate(spr.global_rotation)
 	var mod: Color = spr.modulate
+	var alpha_cut := 0.55 if spr.name == "Nose" else 0.02
 	for y in piece.get_height():
 		for x in piece.get_width():
 			var c: Color = piece.get_pixel(x, y)
-			if c.a < 0.02:
+			if c.a < alpha_cut:
 				continue
 			c = Color(c.r * mod.r, c.g * mod.g, c.b * mod.b, c.a * mod.a)
 			piece.set_pixel(x, y, c)
+	if is_eye:
+		_stamp_pupil_on_eye_piece(spr, piece, sc, interp)
 	var pos := spr.global_position
 	if spr.centered:
 		pos -= Vector2(piece.get_width(), piece.get_height()) * 0.5
 	var ox := int(roundf(pos.x))
 	var oy := int(roundf(pos.y))
 	_blend_image(target, piece, Vector2i(ox, oy))
+
+
+func _stamp_pupil_on_eye_piece(eye: Sprite2D, eye_piece: Image, eye_sc: Vector2, interp: Image.Interpolation) -> void:
+	var pupil := eye.get_node_or_null("Pupil") as Sprite2D
+	if pupil == null or not pupil.visible or pupil.texture == null:
+		return
+	var pup := pupil.texture.get_image().duplicate()
+	var psc := pupil.scale * eye_sc
+	var pw := maxi(int(roundf(float(pup.get_width()) * psc.x)), 1)
+	var ph := maxi(int(roundf(float(pup.get_height()) * psc.y)), 1)
+	pup.resize(pw, ph, interp)
+	var pm: Color = pupil.modulate
+	for y in pup.get_height():
+		for x in pup.get_width():
+			var c: Color = pup.get_pixel(x, y)
+			if c.a < 0.02:
+				continue
+			c = Color(c.r * pm.r, c.g * pm.g, c.b * pm.b, c.a * pm.a)
+			pup.set_pixel(x, y, c)
+	var offset := pupil.position * eye_sc
+	var cx := int(roundf(float(eye_piece.get_width()) * 0.5 + offset.x))
+	var cy := int(roundf(float(eye_piece.get_height()) * 0.5 + offset.y))
+	for y in pup.get_height():
+		for x in pup.get_width():
+			var c: Color = pup.get_pixel(x, y)
+			if c.a < 0.02:
+				continue
+			var dx: int = cx - pw / 2 + x
+			var dy: int = cy - ph / 2 + y
+			if dx < 0 or dy < 0 or dx >= eye_piece.get_width() or dy >= eye_piece.get_height():
+				continue
+			var dst: Color = eye_piece.get_pixel(dx, dy)
+			var a: float = c.a
+			eye_piece.set_pixel(
+				dx,
+				dy,
+				Color(
+					dst.r * (1.0 - a) + c.r * a,
+					dst.g * (1.0 - a) + c.g * a,
+					dst.b * (1.0 - a) + c.b * a,
+					clampf(dst.a + a * (1.0 - dst.a), 0.0, 1.0)
+				)
+			)
 
 
 func _blend_image(target: Image, piece: Image, origin: Vector2i) -> void:

@@ -15,13 +15,17 @@ Use these when asking a **Cloud Agent**, **Cursor Composer**, or an **image mode
 
 ## Prompt A — In-game / tuner composition test (recommended first)
 
-Copy everything inside the block when you want **four distinct cavemen** using **one head PNG** and real layer stacking.
+Copy everything inside the block when you want **four distinct heads** using **one head PNG** and real layer stacking.
+
+**Run in repo:** `godot --path . --headless --script res://tools/render_four_profile_preview.gd`  
+Output: `four_head_profile_preview.png` (heads only — body hidden).
 
 ```text
-Stone Age Clans — four-profile character composition test
+Stone Age Clans — four head composition test
 
 CONTEXT
-- Godot 4 layered mannequin: head1 + body1 (male), NOT four different head PNGs.
+- Godot 4 layered mannequin: head1 only on screen (body hidden). NOT four different head PNG files.
+- Four builds = head_scale (x,y) on HeadPivot (preview stand-in until head genes ship).
 - East-facing 3/4 pawn style: thick dark brown outlines, light gray cel-shading (shadow on left), RimWorld readability at ~56px pawn height, nearest filtering.
 - Motion/attach: res://assets/character_cards/layered_blank_1.tres
 
@@ -35,24 +39,24 @@ DO NOT
 
 FOUR CHARACTERS — exact presets
 
-| # | Label | body_scale (x,y) | skin | hair_id file | hair_tone | nose | brow | eye_scale_mul | eye_aspect | pupil (RGBA approx) |
-|---|-------|------------------|------|--------------|-----------|------|------|---------------|------------|---------------------|
-| 1 | Stocky | (1.18, 0.82) | genetics mid | 01hair | DarkBrown | existing nose2 | brow4 | 0.88 | 1.06 | brown (dark×1 warm) |
-| 2 | Lanky | (0.84, 1.18) | genetics light | 07hair | Black | existing nose10 | brow8 | 1.12 | 0.94 | amber (dark×0 warm) |
-| 3 | Wide | (1.20, 1.00) | genetics dark | 12hair | Auburn | NEW nose15.png | brow4 | 1.00 | 1.08 | blue (dark×0 cool) |
-| 4 | Narrow | (0.80, 1.05) | genetics mid-dark | 04hair | Gray | NEW nose16.png | brow12 | 0.85 | 0.92 | green (dark×1 cool) |
+| # | Label | head_scale (x,y) | skin | hair_id file | hair_tone | nose PNG | brow | eye_scale_mul | eye_aspect | pupil |
+|---|-------|------------------|------|--------------|-----------|----------|------|---------------|------------|-------|
+| 1 | Stocky skull | (1.12, 0.90) | mid | 01hair | DarkBrown | gen_stocky.png (AI gray) | brow4 | 0.88 | 1.06 | brown warm |
+| 2 | Tall skull | (0.92, 1.14) | light | 07hair | Black | gen_lanky.png | brow8 | 1.12 | 0.94 | amber warm |
+| 3 | Wide skull | (1.18, 1.02) | dark | 12hair | Auburn | gen_wide.png | brow4 | 1.00 | 1.08 | blue cool |
+| 4 | Narrow skull | (0.86, 1.06) | mid-dark | 04hair | Gray | gen_narrow.png | brow12 | 0.85 | 0.92 | green cool |
 
 Limits (hard):
-- body_scale each axis: 0.80–1.20
+- head_scale each axis: ~0.85–1.18 (preview); shipped body_scale remains separate
 - eye_scale_mul: 0.85–1.15
 - eye_aspect: 0.92–1.08
 - nose placement: nose_local_px (19.81, -147.61), nose_scale_mul 0.9
 - brow placement: brow_local_px (17.13, -173.5), brow_scale_mul 0.9
 
-NEW NOSES (characters 3–4 only)
-- Match nose2.png visual language: soft 3/4 bulb, light gray fill, minimal outline, small nostril slits, transparent PNG.
-- Footprint similar to nose2 so scale 0.9 still reads on head1 cheek ridge.
-- Save as res://assets/characters/Noses/nose15.png and nose16.png (or next free ids).
+AI NOSES (all four — do not use shipped nose1–14 in this test)
+- **Grayscale only** (~#aaa), transparent PNG, nostrils as darker gray in the mask.
+- In-game: `nose_sprite.modulate = skin_modulate` (same as head).
+- Import: `tools/import_ai_gray_noses.gd` strips backdrop and normalizes to luminance.
 
 DELIVERABLES
 1. Screenshot: all four east-facing, same zoom, neutral background.
