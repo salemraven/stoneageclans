@@ -308,9 +308,12 @@ func _uses_runtime_draw_layers() -> bool:
 	if sprite_root == null:
 		return false
 	var entity := sprite_root.get_parent()
-	if entity == null or not PlaceholderCardService:
+	if entity == null:
 		return false
-	return PlaceholderCardService.uses_layered_body_mannequin(entity)
+	var svc := get_tree().root.get_node_or_null("PlaceholderCardService")
+	if svc == null:
+		return false
+	return svc.uses_layered_body_mannequin(entity)
 
 
 func _apply_draw_layers() -> void:
