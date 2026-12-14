@@ -979,6 +979,13 @@ func nose_scale_mul() -> float:
 	return _resolved_nose_scale().x
 
 
+## Layout fine-tune (0.9 default) — use for Limb Tuner slider, same as `brow_scale_mul`.
+func nose_scale_fine_mul() -> float:
+	if _layer_layout == null:
+		return 1.0
+	return maxf(0.05, _layer_layout.nose_scale_mul)
+
+
 func _resolved_nose_scale() -> Vector2:
 	## Nose width is defined in head1 texture pixels (same space as nose_local_px), not runtime pawn height.
 	var fine := maxf(0.05, _layer_layout.nose_scale_mul) if _layer_layout else 1.0
