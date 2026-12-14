@@ -1,0 +1,157 @@
+# Character art — prompts for tests & AI generation
+
+Use these when asking a **Cloud Agent**, **Cursor Composer**, or an **image model** to compose characters or make new layered parts. They match shipped rigs in `layered_blank_1.tres` and limits in `bible/genetics.md`.
+
+**Style anchor files (attach as reference):**
+
+- `assets/character_cards/head1.png`
+- `assets/character_cards/body1.png`
+- `assets/character_cards/hair/01hair.png` (or any hair from `hair/`)
+- `assets/characters/Noses/nose2.png`
+- `assets/characters/Brow/brow4.png`
+- `assets/character_cards/clothing/hide.png` (optional)
+
+---
+
+## Prompt A — In-game / tuner composition test (recommended first)
+
+Copy everything inside the block when you want **four distinct cavemen** using **one head PNG** and real layer stacking.
+
+```text
+Stone Age Clans — four-profile character composition test
+
+CONTEXT
+- Godot 4 layered mannequin: head1 + body1 (male), NOT four different head PNGs.
+- East-facing 3/4 pawn style: thick dark brown outlines, light gray cel-shading (shadow on left), RimWorld readability at ~56px pawn height, nearest filtering.
+- Motion/attach: res://assets/character_cards/layered_blank_1.tres
+
+GOAL
+Show four visually distinct cavemen side by side (screenshot from Limb Tuner or Main eval spawn). Same skull/body art; difference = genetics presets + hair_id + nose art.
+
+DO NOT
+- Resize head1.png (307×350) or change pivot layout unless a nose fails alignment and we only adjust nose_local_px once.
+- Draw custom eye PNGs — eyes are procedural ovals + pupils only.
+- Bake one PNG per person for this test — use live layers.
+
+FOUR CHARACTERS — exact presets
+
+| # | Label | body_scale (x,y) | skin | hair_id file | hair_tone | nose | brow | eye_scale_mul | eye_aspect | pupil (RGBA approx) |
+|---|-------|------------------|------|--------------|-----------|------|------|---------------|------------|---------------------|
+| 1 | Stocky | (1.18, 0.82) | genetics mid | 01hair | DarkBrown | existing nose2 | brow4 | 0.88 | 1.06 | brown (dark×1 warm) |
+| 2 | Lanky | (0.84, 1.18) | genetics light | 07hair | Black | existing nose10 | brow8 | 1.12 | 0.94 | amber (dark×0 warm) |
+| 3 | Wide | (1.20, 1.00) | genetics dark | 12hair | Auburn | NEW nose15.png | brow4 | 1.00 | 1.08 | blue (dark×0 cool) |
+| 4 | Narrow | (0.80, 1.05) | genetics mid-dark | 04hair | Gray | NEW nose16.png | brow12 | 0.85 | 0.92 | green (dark×1 cool) |
+
+Limits (hard):
+- body_scale each axis: 0.80–1.20
+- eye_scale_mul: 0.85–1.15
+- eye_aspect: 0.92–1.08
+- nose placement: nose_local_px (19.81, -147.61), nose_scale_mul 0.9
+- brow placement: brow_local_px (17.13, -173.5), brow_scale_mul 0.9
+
+NEW NOSES (characters 3–4 only)
+- Match nose2.png visual language: soft 3/4 bulb, light gray fill, minimal outline, small nostril slits, transparent PNG.
+- Footprint similar to nose2 so scale 0.9 still reads on head1 cheek ridge.
+- Save as res://assets/characters/Noses/nose15.png and nose16.png (or next free ids).
+
+DELIVERABLES
+1. Screenshot: all four east-facing, same zoom, neutral background.
+2. Table of values actually applied (if any preset was tweaked, say why).
+3. New nose PNGs + note if alignment needed a one-time offset tweak.
+
+VERIFY
+- Hair still lines up when flip_h (west-facing) on one character.
+- Eyes obviously differ across four but none look broken at game zoom.
+```
+
+Tweak hair file numbers if `07hair`, `12hair`, etc. are missing locally — use `CharacterCardPartsRegistry.HAIR_STYLE_COUNT` and files under `assets/character_cards/hair/`.
+
+---
+
+## Prompt B — Image model only (2 new noses, no engine)
+
+Use when you only want **nose assets**, not a Godot screenshot.
+
+```text
+Generate TWO transparent PNG nose overlays for a stone-age game character.
+
+REFERENCE: Attach nose2.png and head1.png.
+
+STYLE (must match reference)
+- 3/4 view facing right; same soft vector/cel look as nose2
+- Base fill light gray #e8e8ec; one soft shadow under tip; tiny dark nostril slits
+- No heavy black outline (lighter than hair/head outlines)
+- Transparent background, no crop trim
+
+TECHNICAL
+- Canvas: roughly 80×80 to 120×120 px effective art (similar visual size to nose2 in preview)
+- Two clearly different silhouettes: one shorter/wider bulb, one longer/hookier bridge — still primitive/hominid, not modern
+
+OUTPUT
+- nose_variant_a.png and nose_variant_b.png
+- Do NOT include eyes, brows, or full face — nose only
+```
+
+After export, rename to `nose15.png` / `nose16.png` and drop in `assets/characters/Noses/`.
+
+---
+
+## Prompt C — Contact sheet (portfolio / style check)
+
+One image, **not** a substitute for Prompt A rig test.
+
+```text
+2×2 contact sheet, four stone-age caveman busts, consistent art style.
+
+REFERENCE: head1.png, body1.png (upper torso), 01hair.png, hide.png, nose2.png.
+
+STYLE
+- 3/4 view facing right on all four panels
+- Thick dark brown outlines, gray body/head, cel shadow on left
+- RimWorld-like readability, not pixel-crunchy 8-bit
+
+EACH PANEL different
+1. Stocky torso (wide), dark skin tint, short black hair, small eyes, wide nose
+2. Tall narrow torso, light skin, long silver hair (like 01hair), large rounder eyes, small nose
+3. Average build, medium skin, red/auburn messy hair, amber eyes, strong brow
+4. Wide build, deep skin tone, gray hair, narrow eyes, prominent nose
+
+Eyes: simple white ovals + colored pupils only (no anime shine). No legs. No weapons.
+Label corners A/B/C/D optional.
+
+Do not change head silhouette between panels — same head shape, only tints/layers/scales differ.
+```
+
+---
+
+## Prompt D — Single new hair style (500×700)
+
+```text
+Hair layer PNG for Stone Age Clans layered pawn.
+
+REFERENCE: 01hair.png + head1.png on HEAD GUIDE.
+
+CANVAS: exactly 500×700 px, transparent, do NOT trim edges on export.
+
+PLACEMENT
+- Align head1 guide to same position as template: head top-left at (96.5, 310) in the 500×700 doc (see guides/character_layers.md).
+
+STYLE
+- Grayscale only (white highlights, mid gray body, dark gray roots) for in-game tint
+- Dark brown outline on hair masses; 3/4 facing right
+- Shoulder-length or wild stone-age cut; no modern salon look
+
+OUTPUT: one PNG named like 19hair.png for assets/character_cards/hair/
+```
+
+---
+
+## Quick checklist before you send any prompt
+
+- [ ] Attached **head1** + **body1** (+ **nose2** if generating noses)
+- [ ] Said **east / 3/4 facing right** explicitly
+- [ ] Said **one head shape** vs **four profiles** if you mean genetics test
+- [ ] Eye limits copied if eyes are procedural
+- [ ] Said **grayscale** for hair/cloth meant to be tinted in game
+
+**See also:** `guides/character_layers.md`, `bible/genetics.md` § Face genes, `guides/animation_tuner.md` (east mirror rules).
