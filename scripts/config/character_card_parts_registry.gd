@@ -26,7 +26,9 @@ const HAIR_TONE_IDS: Array[String] = [
 const HAIR_SHEET_SIZE := Vector2(500.0, 700.0)
 const HEAD1_SHEET_SIZE := Vector2(307.0, 350.0)
 ## Nose span on head1 at reference tune (layout `nose_scale_mul` 0.9). Calibrated to nose2 in-game.
+## Base line-nose width on head1; × NOSE_DRAW_SIZE_MUL for in-game read (tuner can still fine-tune).
 const NOSE_WIDTH_ON_HEAD_RATIO := 0.118
+const NOSE_DRAW_SIZE_MUL := 3.5
 const NOSE_HALO_LUMINANCE_MAX := 0.68
 ## head1.png top-left on the locked HEAD GUIDE layer in 500×700 hair sheets.
 const HEAD_GUIDE_TOP_LEFT_IN_HAIR_PX := Vector2(96.5, 310.0)
@@ -313,7 +315,7 @@ static func crop_nose_image_for_draw(img: Image) -> Image:
 
 
 static func nose_target_width_on_head_px() -> float:
-	return HEAD1_SHEET_SIZE.x * NOSE_WIDTH_ON_HEAD_RATIO
+	return HEAD1_SHEET_SIZE.x * NOSE_WIDTH_ON_HEAD_RATIO * NOSE_DRAW_SIZE_MUL
 
 
 ## Sprite scale on HeadPivot (before `head_scale`). Multiply by layout `nose_scale_mul` for tuner fine-tune.
