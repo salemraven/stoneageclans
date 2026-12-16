@@ -26,7 +26,7 @@ const _REF_CROP_RECTS: Array[Rect2i] = [
 	Rect2i(34, 22, 70, 88),
 	Rect2i(98, 22, 106, 88),
 	Rect2i(198, 22, 108, 88),
-	Rect2i(298, 22, 102, 88),
+	Rect2i(308, 22, 92, 88),
 	Rect2i(403, 22, 85, 88),
 ]
 
@@ -48,7 +48,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v4:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v5:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -114,6 +114,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
+	_prune_stray_ink_left_of_main(crop)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
@@ -144,6 +145,76 @@ static func _ink_to_stroke(c: Color) -> Color:
 		return Color(0, 0, 0, 0)
 	a = clampf(pow(a, 0.72) * 1.08, 0.0, 1.0)
 	return Color(1.0, 1.0, 1.0, a)
+
+
+## Profile ref strokes include a separate left nostril arc; drop secondary blobs left of the bridge.
+static func _prune_stray_ink_left_of_main(img: Image) -> void:
+	var comps := _ink_components(img)
+	if comps.size() <= 1:
+		return
+	comps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mass"]) > float(b["mass"]))
+	var main: Dictionary = comps[0]
+	var main_cx: float = float(main["sum_x"]) / float(main["mass"])
+	var main_min_x: int = int(main["min_x"])
+	for i in range(1, comps.size()):
+		var c: Dictionary = comps[i]
+		var cx: float = float(c["sum_x"]) / float(c["mass"])
+		var small := float(c["mass"]) < float(main["mass"]) * 0.42
+		var left_of_bridge := int(c["max_x"]) < main_min_x + 8
+		var left_of_mass := cx < main_cx - 4.0
+		if small and left_of_bridge and left_of_mass:
+			for pt in c["pixels"]:
+				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
+
+
+static func _ink_components(img: Image) -> Array[Dictionary]:
+	var w := img.get_width()
+	var h := img.get_height()
+	var visited := PackedByteArray()
+	visited.resize(w * h)
+	var out: Array[Dictionary] = []
+	for y in h:
+		for x in w:
+			if visited[y * w + x] != 0:
+				continue
+			if img.get_pixel(x, y).a < 0.12:
+				continue
+			var comp := _flood_component(img, visited, x, y)
+			if comp["mass"] > 0.5:
+				out.append(comp)
+	return out
+
+
+static func _flood_component(img: Image, visited: PackedByteArray, sx: int, sy: int) -> Dictionary:
+	var w := img.get_width()
+	var h := img.get_height()
+	var stack: Array[Vector2i] = [Vector2i(sx, sy)]
+	var pixels: Array[Vector2i] = []
+	var mass := 0.0
+	var sum_x := 0.0
+	var min_x := sx
+	var max_x := sx
+	while stack.size() > 0:
+		var p: Vector2i = stack.pop_back()
+		var idx := p.y * w + p.x
+		if visited[idx] != 0:
+			continue
+		if img.get_pixel(p.x, p.y).a < 0.12:
+			continue
+		visited[idx] = 1
+		pixels.append(p)
+		var a: float = img.get_pixel(p.x, p.y).a
+		mass += a
+		sum_x += float(p.x) * a
+		min_x = mini(min_x, p.x)
+		max_x = maxi(max_x, p.x)
+		for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = p.x + n.x
+			var ny: int = p.y + n.y
+			if nx < 0 or ny < 0 or nx >= w or ny >= h:
+				continue
+			stack.append(Vector2i(nx, ny))
+	return {"mass": mass, "sum_x": sum_x, "min_x": min_x, "max_x": max_x, "pixels": pixels}
 
 
 static func _thicken_ink(img: Image, radius: int) -> void:
