@@ -48,7 +48,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v5:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v7:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -114,7 +114,11 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
-	_prune_stray_ink_left_of_main(crop)
+	if col >= 2:
+		_keep_largest_ink_blob_only(crop)
+	else:
+		_prune_stray_ink_left_of_main(crop)
+	_drop_left_edge_specks(crop)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
@@ -145,6 +149,30 @@ static func _ink_to_stroke(c: Color) -> Color:
 		return Color(0, 0, 0, 0)
 	a = clampf(pow(a, 0.72) * 1.08, 0.0, 1.0)
 	return Color(1.0, 1.0, 1.0, a)
+
+
+static func _drop_left_edge_specks(img: Image) -> void:
+	for c in _ink_components(img):
+		var light := float(c["mass"]) < 4.0
+		var far_left := int(c["max_x"]) < img.get_width() / 5
+		if light and far_left:
+			for pt in c["pixels"]:
+				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
+
+
+static func _keep_largest_ink_blob_only(img: Image) -> void:
+	var comps := _ink_components(img)
+	if comps.size() <= 1:
+		return
+	comps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mass"]) > float(b["mass"]))
+	var keep: Dictionary = comps[0]
+	var keep_set := {}
+	for pt in keep["pixels"]:
+		keep_set[Vector2i(pt.x, pt.y)] = true
+	for y in img.get_height():
+		for x in img.get_width():
+			if not keep_set.has(Vector2i(x, y)):
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
 
 
 ## Profile ref strokes include a separate left nostril arc; drop secondary blobs left of the bridge.
