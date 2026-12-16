@@ -21,13 +21,14 @@ static var _cache: Dictionary = {}
 static var _align_cache: Dictionary = {}
 static var _ref_sheet: Image
 static var _ref_columns: int = 5
-## Tight crops from guides/nose_line_reference.png (505×127).
+## Non-overlapping columns on guides/nose_line_reference.png (505×127). Previous rects overlapped
+## (e.g. col2 started at 98 while col1 ended at 104), which pulled the next nose into the slice.
 const _REF_CROP_RECTS: Array[Rect2i] = [
-	Rect2i(34, 22, 70, 88),
-	Rect2i(98, 22, 106, 88),
-	Rect2i(198, 22, 108, 88),
-	Rect2i(308, 22, 92, 88),
-	Rect2i(403, 22, 85, 88),
+	Rect2i(36, 21, 68, 92),
+	Rect2i(110, 21, 86, 90),
+	Rect2i(202, 21, 105, 92),
+	Rect2i(312, 21, 85, 92),
+	Rect2i(403, 21, 86, 92),
 ]
 
 
@@ -48,7 +49,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v10:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v12:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -115,14 +116,17 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
+	crop = _trim_to_ink_bounds(crop, 2)
 	if idx == 13:
 		_prune_nose13_extraneous_left(crop)
-	elif col >= 3:
-		_keep_largest_ink_blob_only(crop)
+	elif col == 0:
+		_prune_neighbor_bleed_left(crop)
 		_drop_left_edge_specks(crop)
 	else:
-		_prune_stray_ink_left_of_main(crop)
+		_prune_detached_left_margin(crop, 0.16)
+		_prune_neighbor_bleed_left(crop)
 		_drop_left_edge_specks(crop)
+	crop = _trim_to_ink_bounds(crop, 4)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
@@ -185,39 +189,92 @@ static func _drop_left_edge_specks(img: Image) -> void:
 				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
 
 
-static func _keep_largest_ink_blob_only(img: Image) -> void:
+## Delete specks that sit on the far left and do not touch the main profile stroke.
+## Ink in the left strip that does not touch the main stroke (previous column tail).
+static func _prune_detached_left_margin(img: Image, margin_frac: float) -> void:
 	var comps := _ink_components(img)
-	if comps.size() <= 1:
+	if comps.is_empty():
 		return
 	comps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mass"]) > float(b["mass"]))
-	var keep: Dictionary = comps[0]
-	var keep_set := {}
-	for pt in keep["pixels"]:
-		keep_set[Vector2i(pt.x, pt.y)] = true
+	var main: Dictionary = comps[0]
+	var touch := PackedByteArray()
+	touch.resize(img.get_width() * img.get_height())
+	var main_set := {}
+	for pt in main["pixels"]:
+		main_set[Vector2i(pt.x, pt.y)] = true
+		touch[pt.y * img.get_width() + pt.x] = 1
+	# Dilate main mask 3px for touching allowance.
+	for _pass in 3:
+		var next := touch.duplicate()
+		var w := img.get_width()
+		var h := img.get_height()
+		for y in h:
+			for x in w:
+				if touch[y * w + x] == 0:
+					continue
+				for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nx: int = x + n.x
+					var ny: int = y + n.y
+					if nx < 0 or ny < 0 or nx >= w or ny >= h:
+						continue
+					next[ny * w + nx] = 1
+		touch = next
+	var cut_x := int(float(img.get_width()) * margin_frac)
 	for y in img.get_height():
-		for x in img.get_width():
-			if not keep_set.has(Vector2i(x, y)):
+		for x in cut_x:
+			var idx := y * img.get_width() + x
+			if img.get_pixel(x, y).a < 0.10:
+				continue
+			if touch[idx] == 0:
 				img.set_pixel(x, y, Color(0, 0, 0, 0))
 
 
-## Profile ref strokes include a separate left nostril arc; drop secondary blobs left of the bridge.
-static func _prune_stray_ink_left_of_main(img: Image) -> void:
+static func _prune_neighbor_bleed_left(img: Image) -> void:
 	var comps := _ink_components(img)
 	if comps.size() <= 1:
 		return
 	comps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mass"]) > float(b["mass"]))
 	var main: Dictionary = comps[0]
-	var main_cx: float = float(main["sum_x"]) / float(main["mass"])
 	var main_min_x: int = int(main["min_x"])
+	var main_max_y: int = int(main["max_y"])
 	for i in range(1, comps.size()):
 		var c: Dictionary = comps[i]
-		var cx: float = float(c["sum_x"]) / float(c["mass"])
-		var small := float(c["mass"]) < float(main["mass"]) * 0.42
-		var left_of_bridge := int(c["max_x"]) < main_min_x + 8
-		var left_of_mass := cx < main_cx - 4.0
-		if small and left_of_bridge and left_of_mass:
+		var tiny := float(c["mass"]) < 8.0
+		var far_left := int(c["max_x"]) < main_min_x - 2
+		if tiny and far_left:
 			for pt in c["pixels"]:
 				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
+			continue
+		# Disconnected sliver entirely left of the bridge (neighbor column bleed), not a nostril wing.
+		var left_sliver := int(c["max_x"]) < main_min_x + 2 and int(c["min_y"]) < main_max_y - 12
+		var not_bottom_tick := int(c["max_y"]) < int(float(img.get_height()) * 0.72)
+		if left_sliver and not_bottom_tick and float(c["mass"]) < float(main["mass"]) * 0.35:
+			for pt in c["pixels"]:
+				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
+
+
+static func _trim_to_ink_bounds(img: Image, pad: int) -> Image:
+	var w := img.get_width()
+	var h := img.get_height()
+	var min_x := w
+	var max_x := 0
+	var min_y := h
+	var max_y := 0
+	for y in h:
+		for x in w:
+			if img.get_pixel(x, y).a < 0.10:
+				continue
+			min_x = mini(min_x, x)
+			max_x = maxi(max_x, x)
+			min_y = mini(min_y, y)
+			max_y = maxi(max_y, y)
+	if max_x < min_x:
+		return img
+	min_x = maxi(0, min_x - pad)
+	min_y = maxi(0, min_y - pad)
+	max_x = mini(w - 1, max_x + pad)
+	max_y = mini(h - 1, max_y + pad)
+	return img.get_region(Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
 
 
 static func _ink_components(img: Image) -> Array[Dictionary]:
