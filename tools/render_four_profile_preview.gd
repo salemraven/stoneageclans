@@ -49,7 +49,7 @@ func _run() -> void:
 		var layout := PartsRegistry.clone_layout(PartsRegistry.get_layout())
 		layout.hair_texture_path = PartsRegistry.hair_texture_path_for_id(int(p["hair_id"]))
 		layout.nose_texture_path = str(p["nose_path"])
-		layout.nose_scale_mul = 1.0  ## Fine-tune × auto_nose_scale_mul in TunerBodyVisual
+		layout.nose_scale_mul = 0.45  ## Match layered_blank_1 fine-tune
 		layout.brow_texture_path = Phenotype.brow_texture_path(str(p["brow_id"]))
 		layout.eye_scale_mul = float(p["eye_scale_mul"])
 		layout.eye_aspect = float(p["eye_aspect"])
