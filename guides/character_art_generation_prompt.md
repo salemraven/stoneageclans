@@ -50,7 +50,7 @@ Limits (hard):
 - head_scale each axis: ~0.85–1.18 (preview); shipped body_scale remains separate
 - eye_scale_mul: 0.85–1.15
 - eye_aspect: 0.92–1.08
-- nose placement: nose_local_px (51.63, -147.61) — x midway between eyes; nose_scale_mul 0.45 (line width uses NOSE_DRAW_SIZE_MUL 3.5)
+- nose placement: nose_local_px (51.63, -147.61) — x midway between eyes; nose_scale_mul 0.7 (line width uses NOSE_DRAW_SIZE_MUL 3.5)
 - brow placement: brow_local_px (17.13, -173.5), brow_scale_mul 0.9
 
 AI NOSES (all four — do not use shipped nose1–14 in this test)

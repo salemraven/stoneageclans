@@ -9,7 +9,7 @@ bash tools/launch_tuner_mac.sh --nose-edit
 ```
 
 - **Drag** orange **N** handle → `nose_local_px`
-- **Nose size** slider → `nose_scale_mul` fine-tune (default **0.45**; slider shows that value, not resolved draw scale)
+- **Nose size** slider → `nose_scale_mul` fine-tune (default **0.7**; slider shows that value, not resolved draw scale)
 - **← →** → procedural preset for nose id `1`–`14` (`nose_texture_path`)
 - **Copy** → clipboard receipt; **Save** also writes `layered_blank_1.tres` via `CharacterCardPartsRegistry.save_layout`
 
