@@ -928,7 +928,7 @@ func _build_nose_layer() -> void:
 	_nose_sprite = Sprite2D.new()
 	_nose_sprite.name = "Nose"
 	_nose_sprite.texture = tex
-	_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_nose_sprite.centered = true
 	_head_pivot.add_child(_nose_sprite)
 	_cache_nose_hit_box()
@@ -1334,7 +1334,7 @@ func apply_preview_skin(skin: Color) -> void:
 	if _head_sprite:
 		_head_sprite.modulate = skin
 	if _nose_sprite:
-		_nose_sprite.modulate = skin
+		_nose_sprite.modulate = ProceduralNose.tint_for_skin(skin)
 	if _brow_sprite:
 		_brow_sprite.modulate = skin
 

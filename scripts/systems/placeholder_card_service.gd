@@ -8,6 +8,7 @@ const TunerBodyVisualScript = preload("res://scripts/tools/tuner_body_visual.gd"
 const TunerIdlePreviewScript = preload("res://scripts/tools/tuner_idle_preview.gd")
 const PawnDeathAnimationScript = preload("res://scripts/systems/pawn_death_animation.gd")
 const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
+const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
 const ProceduralArmControllerScript = preload("res://scripts/systems/procedural_arm_controller.gd")
 const MannequinPoseRuntimeScript = preload("res://scripts/systems/mannequin_pose_runtime.gd")
 const MannequinAnchorResolverScript = preload("res://scripts/systems/mannequin_anchor_resolver.gd")
@@ -1477,7 +1478,7 @@ func _apply_skin_modulate(entity: Node) -> void:
 				eye_sprite.visible = true
 		var nose_sprite: Sprite2D = head.get_node_or_null("Nose") as Sprite2D
 		if nose_sprite:
-			nose_sprite.modulate = skin
+			nose_sprite.modulate = ProceduralNose.tint_for_skin(skin)
 			nose_sprite.visible = true
 		var brow_sprite: Sprite2D = head.get_node_or_null("Brow") as Sprite2D
 		if brow_sprite:
