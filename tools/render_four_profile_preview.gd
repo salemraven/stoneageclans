@@ -6,11 +6,12 @@ const TunerBodyVisualScript = preload("res://scripts/tools/tuner_body_visual.gd"
 const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
 const Phenotype = preload("res://scripts/genetics/phenotype.gd")
 
+## Procedural line families (see guides/nose_line_reference.png): broad, curve, soft hook, sharp hook
 const NOSE_PATHS := [
-	"res://assets/characters/Noses/gen_stocky.png",
-	"res://assets/characters/Noses/gen_lanky.png",
-	"res://assets/characters/Noses/gen_wide.png",
-	"res://assets/characters/Noses/gen_narrow.png",
+	"res://assets/characters/Noses/nose1.png",
+	"res://assets/characters/Noses/nose5.png",
+	"res://assets/characters/Noses/nose9.png",
+	"res://assets/characters/Noses/nose13.png",
 ]
 
 const SHEET_W := 800
