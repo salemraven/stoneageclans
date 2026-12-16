@@ -7,7 +7,7 @@ const TEX_W := 64
 const TEX_H := 64
 const STROKE_RGB := Color(0.50, 0.45, 0.40, 1.0)
 const REF_PATH := "res://guides/nose_line_reference.png"
-const PLACEMENT_BIAS_X := 13.0
+const PLACEMENT_BIAS_X := 6.0
 
 const _GEN_STYLE_TO_ART := {
 	"gen_stocky": "1",
@@ -47,7 +47,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v2:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v3:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -114,7 +114,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
 
-	# Bridge = upper-right ink on reference sheet (left profile); sprite flip_h when looking right.
+	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
 	var bridge_crop := _bridge_point_in_crop(crop)
 	var scale_mul := Vector2(wm, lm)
 	var fitted := _fit_to_canvas(crop, scale_mul)
@@ -154,11 +154,11 @@ static func _bridge_point_in_crop(crop: Image) -> Vector2:
 		for x in w:
 			if crop.get_pixel(x, y).a < 0.15:
 				continue
-			if not found or x > best.x or (x == best.x and y < best.y):
+			if not found or x < best.x or (x == best.x and y < best.y):
 				best = Vector2(float(x) + 0.5, float(y) + 0.5)
 				found = true
 	if not found:
-		return Vector2(float(w) * 0.75, float(h) * 0.2)
+		return Vector2(float(w) * 0.25, float(h) * 0.2)
 	return best
 
 

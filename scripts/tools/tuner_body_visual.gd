@@ -942,13 +942,12 @@ func _apply_nose_attachment() -> void:
 	if _facing_left():
 		pos.x = -pos.x
 	var sc := _resolved_nose_scale().x
-	var look_right := not _facing_left()
 	var align := ProceduralNose.visual_align_offset(_nose_art_id) * sc
-	if look_right:
+	if _facing_left():
 		align.x = -align.x
 	_nose_sprite.position = pos + align
-	## Reference ink is left profile; mirror on sprite when the head looks right.
-	_nose_sprite.flip_h = look_right
+	## Reference tips +X; flip only when the head looks left.
+	_nose_sprite.flip_h = _facing_left()
 	_nose_sprite.scale = Vector2.ONE * sc
 
 

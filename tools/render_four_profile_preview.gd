@@ -199,6 +199,8 @@ func _draw_sprite(target: Image, item: Dictionary) -> void:
 	var w := maxi(int(roundf(float(piece.get_width()) * sc.x)), 1)
 	var h := maxi(int(roundf(float(piece.get_height()) * sc.y)), 1)
 	piece.resize(w, h, interp)
+	if spr.flip_h:
+		piece.flip_x()
 	if absf(spr.global_rotation) > 0.001:
 		piece.rotate(spr.global_rotation)
 	var mod: Color = spr.modulate
