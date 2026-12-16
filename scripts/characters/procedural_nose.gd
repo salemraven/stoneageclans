@@ -48,7 +48,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v8:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v9:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -87,7 +87,7 @@ static func _spec_for_art_id(art_id: String) -> Dictionary:
 	var t := float(idx - 1) / 13.0
 	var lm := lerpf(0.97, 1.05, t)
 	var wm := lerpf(0.98, 1.04, t)
-	return {"column": col, "len_mul": lm, "width_mul": wm}
+	return {"column": col, "len_mul": lm, "width_mul": wm, "idx": idx}
 
 
 static func _ensure_ref_sheet() -> void:
@@ -103,6 +103,7 @@ static func _ensure_ref_sheet() -> void:
 static func _build_from_reference(spec: Dictionary) -> Dictionary:
 	_ensure_ref_sheet()
 	var col: int = int(spec["column"])
+	var idx: int = int(spec.get("idx", 1))
 	var lm: float = float(spec["len_mul"])
 	var wm: float = float(spec["width_mul"])
 
@@ -114,12 +115,15 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
-	## Ref noses 4–5 (cols 3–4): drop the separated left nostril arc. Col 2 (nose13 / long profile) keeps full ink.
-	if col >= 3:
+	if idx == 13:
+		## Last preview face: full ref ink for nose13 (long profile + base tick).
+		pass
+	elif col >= 3:
 		_keep_largest_ink_blob_only(crop)
+		_drop_left_edge_specks(crop)
 	else:
 		_prune_stray_ink_left_of_main(crop)
-	_drop_left_edge_specks(crop)
+		_drop_left_edge_specks(crop)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
