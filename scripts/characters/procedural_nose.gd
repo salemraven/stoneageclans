@@ -8,6 +8,7 @@ const TEX_H := 64
 const STROKE_RGB := Color(0.50, 0.45, 0.40, 1.0)
 const REF_PATH := "res://guides/nose_line_reference.png"
 const PLACEMENT_BIAS_X := 6.0
+const INK_THICKEN_RADIUS := 1
 
 const _GEN_STYLE_TO_ART := {
 	"gen_stocky": "1",
@@ -47,7 +48,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v3:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v4:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -65,9 +66,9 @@ static func visual_align_offset(art_id: String) -> Vector2:
 ## White-mask textures tint through this (darker than skin, same warmth).
 static func tint_for_skin(skin: Color) -> Color:
 	return Color(
-		clampf(skin.r * 0.58, 0.1, 1.0),
-		clampf(skin.g * 0.52, 0.09, 1.0),
-		clampf(skin.b * 0.47, 0.08, 1.0),
+		clampf(skin.r * 0.38, 0.06, 0.62),
+		clampf(skin.g * 0.34, 0.05, 0.56),
+		clampf(skin.b * 0.30, 0.05, 0.50),
 		1.0
 	)
 
@@ -113,6 +114,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
+	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
 	var bridge_crop := _bridge_point_in_crop(crop)
@@ -137,11 +139,31 @@ static func _is_ink(c: Color) -> bool:
 
 static func _ink_to_stroke(c: Color) -> Color:
 	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-	var a := clampf((0.78 - lum) / 0.78, 0.0, 1.0)
-	if a < 0.08:
+	var a := clampf((0.82 - lum) / 0.82, 0.0, 1.0)
+	if a < 0.06:
 		return Color(0, 0, 0, 0)
-	a = pow(a, 0.85)
+	a = clampf(pow(a, 0.72) * 1.08, 0.0, 1.0)
 	return Color(1.0, 1.0, 1.0, a)
+
+
+static func _thicken_ink(img: Image, radius: int) -> void:
+	if radius <= 0:
+		return
+	var src := img.duplicate()
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in h:
+		for x in w:
+			var best := 0.0
+			for dy in range(-radius, radius + 1):
+				for dx in range(-radius, radius + 1):
+					var sx := x + dx
+					var sy := y + dy
+					if sx < 0 or sy < 0 or sx >= w or sy >= h:
+						continue
+					best = maxf(best, src.get_pixel(sx, sy).a)
+			if best > 0.02:
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(best * 1.05, 0.0, 1.0)))
 
 
 static func _bridge_point_in_crop(crop: Image) -> Vector2:
