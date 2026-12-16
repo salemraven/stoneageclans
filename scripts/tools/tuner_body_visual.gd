@@ -941,9 +941,13 @@ func _apply_nose_attachment() -> void:
 	var pos := _layer_layout.nose_local_px
 	if _facing_left():
 		pos.x = -pos.x
-	_nose_sprite.position = pos
+	var sc := _resolved_nose_scale().x
+	var align := ProceduralNose.visual_align_offset(_nose_art_id) * sc
+	if _facing_left():
+		align.x = -align.x
+	_nose_sprite.position = pos + align
 	_nose_sprite.flip_h = _facing_left()
-	_nose_sprite.scale = _resolved_nose_scale()
+	_nose_sprite.scale = Vector2.ONE * sc
 
 
 func set_nose_texture_path(path: String) -> void:
