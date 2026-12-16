@@ -4,7 +4,7 @@ extends SceneTree
 const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
 const Phenotype = preload("res://scripts/genetics/phenotype.gd")
 
-const IDS := ["1", "5", "8", "11", "14"]
+const IDS := ["1", "2", "3", "4", "5"]
 
 
 func _init() -> void:

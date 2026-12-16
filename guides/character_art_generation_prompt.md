@@ -84,7 +84,7 @@ REFERENCE: Attach nose2.png and head1.png.
 STYLE (must match reference)
 - 3/4 view facing right; same soft vector/cel look as nose2
 - Base fill light gray #e8e8ec; one soft shadow under tip; tiny dark nostril slits
-- Nose is a simple “>” line (darker gray × skin), not a filled shape; no black outline
+- Nose matches `guides/nose_line_reference.png` (thin tapered strokes, darker gray × skin), not a filled shape; no black outline
 - Transparent background, no crop trim
 
 TECHNICAL

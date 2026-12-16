@@ -19,7 +19,7 @@ bash tools/launch_tuner_mac.sh --nose-edit
 
 ## Drawing (already implemented)
 
-- `scripts/characters/procedural_nose.gd` — `>` chevron stroke; gray **(0.48, 0.44, 0.40)** × skin modulate
+- `scripts/characters/procedural_nose.gd` — traced from `guides/nose_line_reference.png`; gray **(0.50, 0.45, 0.40)** × skin modulate
 - `TunerBodyVisual` — scale in head1 pixels: `nose_target_width_on_head_px` / `TEX_W` × fine-tune
 
 ---
