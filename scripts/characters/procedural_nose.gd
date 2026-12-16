@@ -48,7 +48,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v9:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v10:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -116,8 +116,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
 	if idx == 13:
-		## Last preview face: full ref ink for nose13 (long profile + base tick).
-		pass
+		_prune_nose13_extraneous_left(crop)
 	elif col >= 3:
 		_keep_largest_ink_blob_only(crop)
 		_drop_left_edge_specks(crop)
@@ -154,6 +153,27 @@ static func _ink_to_stroke(c: Color) -> Color:
 		return Color(0, 0, 0, 0)
 	a = clampf(pow(a, 0.72) * 1.08, 0.0, 1.0)
 	return Color(1.0, 1.0, 1.0, a)
+
+
+## nose13: keep main profile + optional bottom tick; drop mid-left nostril arc only.
+static func _prune_nose13_extraneous_left(img: Image) -> void:
+	var comps := _ink_components(img)
+	if comps.size() <= 1:
+		return
+	comps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["mass"]) > float(b["mass"]))
+	var main: Dictionary = comps[0]
+	var bridge_x: int = int(main["min_x"])
+	var h := img.get_height()
+	for i in range(1, comps.size()):
+		var c: Dictionary = comps[i]
+		var max_x: int = int(c["max_x"])
+		var max_y: int = int(c["max_y"])
+		var keep_tick := max_y >= int(float(h) * 0.76) and float(c["mass"]) < float(main["mass"]) * 0.2
+		if keep_tick:
+			continue
+		if max_x < bridge_x + 10:
+			for pt in c["pixels"]:
+				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
 
 
 static func _drop_left_edge_specks(img: Image) -> void:
@@ -227,6 +247,8 @@ static func _flood_component(img: Image, visited: PackedByteArray, sx: int, sy: 
 	var sum_x := 0.0
 	var min_x := sx
 	var max_x := sx
+	var min_y := sy
+	var max_y := sy
 	while stack.size() > 0:
 		var p: Vector2i = stack.pop_back()
 		var idx := p.y * w + p.x
@@ -241,13 +263,23 @@ static func _flood_component(img: Image, visited: PackedByteArray, sx: int, sy: 
 		sum_x += float(p.x) * a
 		min_x = mini(min_x, p.x)
 		max_x = maxi(max_x, p.x)
+		min_y = mini(min_y, p.y)
+		max_y = maxi(max_y, p.y)
 		for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var nx: int = p.x + n.x
 			var ny: int = p.y + n.y
 			if nx < 0 or ny < 0 or nx >= w or ny >= h:
 				continue
 			stack.append(Vector2i(nx, ny))
-	return {"mass": mass, "sum_x": sum_x, "min_x": min_x, "max_x": max_x, "pixels": pixels}
+	return {
+		"mass": mass,
+		"sum_x": sum_x,
+		"min_x": min_x,
+		"max_x": max_x,
+		"min_y": min_y,
+		"max_y": max_y,
+		"pixels": pixels,
+	}
 
 
 static func _thicken_ink(img: Image, radius: int) -> void:
