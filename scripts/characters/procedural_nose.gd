@@ -47,7 +47,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v1:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v2:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -114,7 +114,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
 
-	# Bridge = upper-right ink cluster in reference profile (between eyes on east after mirror).
+	# Bridge = upper-right ink on reference sheet (left profile); sprite flip_h when looking right.
 	var bridge_crop := _bridge_point_in_crop(crop)
 	var scale_mul := Vector2(wm, lm)
 	var fitted := _fit_to_canvas(crop, scale_mul)
@@ -122,8 +122,6 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 		bridge_crop.x * fitted["dst_size"].x / float(crop.get_width()),
 		bridge_crop.y * fitted["dst_size"].y / float(crop.get_height())
 	)
-	fitted["image"].flip_x()
-	bridge_tex.x = float(TEX_W) - bridge_tex.x
 
 	var center := Vector2(float(TEX_W), float(TEX_H)) * 0.5
 	var align: Vector2 = center - bridge_tex + Vector2(PLACEMENT_BIAS_X, 0.0)
