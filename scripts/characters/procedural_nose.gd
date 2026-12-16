@@ -48,7 +48,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v7:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v8:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -114,7 +114,8 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
-	if col >= 2:
+	## Ref noses 4–5 (cols 3–4): drop the separated left nostril arc. Col 2 (nose13 / long profile) keeps full ink.
+	if col >= 3:
 		_keep_largest_ink_blob_only(crop)
 	else:
 		_prune_stray_ink_left_of_main(crop)
