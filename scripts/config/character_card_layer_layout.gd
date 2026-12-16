@@ -65,7 +65,7 @@ class_name CharacterCardLayerLayout
 ## nose2.png on HeadPivot. East-facing; X mirrors when the body faces left.
 ## Receipt 2026-10-18T02:11:13 (eyes-edit idle copy).
 @export var nose_texture_path: String = "res://assets/characters/Noses/nose2.png"
-@export var nose_local_px: Vector2 = Vector2(69.81, -147.61)
+@export var nose_local_px: Vector2 = Vector2(51.63, -132.61)
 @export var nose_scale_mul: float = 0.9
 
 ## brow4.png on HeadPivot. East-facing; X mirrors when the body faces left.
