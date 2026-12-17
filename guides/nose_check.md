@@ -7,7 +7,7 @@ bash tools/check_noses.sh
 godot --path . --headless -s res://tools/export_nose_bounding_sheet.gd
 ```
 
-**See the numbers (Mac):** open **`Tests/logs/nose_bounding_sheet.png`** in Preview (or double-click in Cursor’s file tree). Zoom in — each nose has a **cream/yellow badge** with **1–16**; **big 1 / 2 / 3** on the left = section (family / liked board / procedural). Text index: `Tests/logs/nose_bounding_sheet_ids.txt`.
+**Bounding sheet:** open **`Tests/logs/nose_bounding_sheet.png`** — one **4×4** of `family_1`…`family_16`, red box + cream badge **1–16** on each cell.
 
 Optional custom path: `--out /path/to/nose_bounding_sheet.png`
 
