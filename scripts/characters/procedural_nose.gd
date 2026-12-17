@@ -8,6 +8,10 @@ const TEX_H := 64
 const STROKE_RGB := Color(0.50, 0.45, 0.40, 1.0)
 const REF_PATH := "res://guides/nose_line_reference.png"
 const LIKED_SHEET_PATH := "res://guides/nose_liked_variations_3.png"
+const LIKED_SHEET_2_PATH := "res://guides/nose_liked_variations_2.png"
+const LIKED2_GRID_COLS := 5
+const LIKED2_GRID_ROWS := 4
+const LIKED2_COUNT := 20
 const FAMILY_DIR := "res://assets/characters/noses_example/"
 const LIKED_GRID_COLS := 4
 const LIKED_GRID_ROWS := 4
@@ -33,6 +37,7 @@ static var _cache: Dictionary = {}
 static var _align_cache: Dictionary = {}
 static var _ref_sheet: Image
 static var _liked_sheet: Image
+static var _liked2_sheet: Image
 static var _ref_columns: int = 5
 ## Non-overlapping columns on guides/nose_line_reference.png (505×127). Previous rects overlapped
 ## (e.g. col2 started at 98 while col1 ended at 104), which pulled the next nose into the slice.
@@ -97,6 +102,41 @@ static func liked_sheet_ink_rect_for_index(idx: int, pad: int = INK_BOUNDS_PAD_M
 	if inner.size.x < 1 or inner.size.y < 1:
 		return cell
 	return _pad_ink_rect_clamped(inner, pad, cell)
+
+
+static func liked2_cell_rect_for_index(idx: int) -> Rect2i:
+	## idx 1–20, row-major on guides/nose_liked_variations_2.png (5×4).
+	_ensure_liked2_sheet()
+	var i := clampi(idx - 1, 0, LIKED2_COUNT - 1)
+	var col := i % LIKED2_GRID_COLS
+	var row := i / LIKED2_GRID_COLS
+	var w := _liked2_sheet.get_width()
+	var h := _liked2_sheet.get_height()
+	var x0 := col * w / LIKED2_GRID_COLS
+	var x1 := (col + 1) * w / LIKED2_GRID_COLS
+	var y0 := row * h / LIKED2_GRID_ROWS
+	var y1 := (row + 1) * h / LIKED2_GRID_ROWS
+	return Rect2i(x0, y0, x1 - x0, y1 - y0)
+
+
+static func liked2_ink_rect_for_index(idx: int, pad: int = INK_BOUNDS_PAD_MAX) -> Rect2i:
+	_ensure_liked2_sheet()
+	var cell := liked2_cell_rect_for_index(idx)
+	pad = clampi(pad, 0, INK_BOUNDS_PAD_MAX)
+	var inner := _ink_rect_in_region(_liked2_sheet, cell, _is_liked_board_stroke, 0)
+	if inner.size.x < 1 or inner.size.y < 1:
+		return cell
+	return _pad_ink_rect_clamped(inner, pad, cell)
+
+
+static func _ensure_liked2_sheet() -> void:
+	if _liked2_sheet != null and not _liked2_sheet.is_empty():
+		return
+	var path := ProjectSettings.globalize_path(LIKED_SHEET_2_PATH)
+	_liked2_sheet = Image.load_from_file(path)
+	if _liked2_sheet == null or _liked2_sheet.is_empty():
+		push_error("ProceduralNose: missing %s" % LIKED_SHEET_2_PATH)
+		_liked2_sheet = Image.create(1, 1, false, Image.FORMAT_RGBA8)
 
 
 static func _pad_ink_rect_clamped(inner: Rect2i, pad: int, clip: Rect2i) -> Rect2i:

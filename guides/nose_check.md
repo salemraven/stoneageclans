@@ -15,6 +15,14 @@ godot --path . --headless -s res://tools/export_nose_bounding_sheet.gd
 **Output:** `Tests/logs/nose_bounding_sheet.png` (+ `nose_bounding_sheet_ids.txt`).  
 **Do not** add liked-board or procedural rows to this export without director OK.
 
+**Liked board sheet 2** (20 noses, 5×4 on `guides/nose_liked_variations_2.png`):
+
+```bash
+godot --path . --headless -s res://tools/export_nose_bounding_sheet_liked2.gd
+```
+
+→ `Tests/logs/nose_bounding_sheet_liked2.png` (ids **1–20**).
+
 Optional: `--out /path/to/nose_bounding_sheet.png`
 
 - **PASS** → open `Tests/logs/nose_check/`  
