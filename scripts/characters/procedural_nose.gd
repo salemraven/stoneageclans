@@ -12,6 +12,8 @@ const FAMILY_DIR := "res://assets/characters/noses_example/"
 const LIKED_GRID_COLS := 4
 const LIKED_GRID_ROWS := 4
 const FAMILY_COUNT := 16
+## Max padding outside tight ink bounds (bounding debug / slices).
+const INK_BOUNDS_PAD_MAX := 5
 const PLACEMENT_BIAS_X := 6.0
 const INK_THICKEN_RADIUS := 1
 ## East-facing profile: tip is +X; keep ink away from texture right edge and from crop right when slicing.
@@ -86,18 +88,26 @@ static func liked_sheet_crop_rect_for_index(idx: int) -> Rect2i:
 	return Rect2i(x0, y0, x1 - x0, y1 - y0)
 
 
-static func liked_sheet_ink_rect_for_index(idx: int, pad: int = 10) -> Rect2i:
-	## Every dark mark in this board slot (small bleed so tips are not clipped at cell edge).
+static func liked_sheet_ink_rect_for_index(idx: int, pad: int = INK_BOUNDS_PAD_MAX) -> Rect2i:
+	## Tight dark strokes in this cell; pad ≤5px but never past the cell edge (no overlap below).
 	_ensure_liked_sheet()
 	var cell := liked_sheet_crop_rect_for_index(idx)
-	const BLEED := 18
-	var y0 := maxi(0, cell.position.y - BLEED)
-	var y1 := mini(_liked_sheet.get_height(), cell.position.y + cell.size.y + BLEED)
-	var scan := Rect2i(cell.position.x, y0, cell.size.x, y1 - y0)
-	return _ink_rect_in_region(_liked_sheet, scan, _is_liked_board_stroke, pad)
+	pad = clampi(pad, 0, INK_BOUNDS_PAD_MAX)
+	var inner := _ink_rect_in_region(_liked_sheet, cell, _is_liked_board_stroke, 0)
+	if inner.size.x < 1 or inner.size.y < 1:
+		return cell
+	return _pad_ink_rect_clamped(inner, pad, cell)
 
 
-static func family_mask_ink_rect(idx: int, pad: int = 6) -> Rect2i:
+static func _pad_ink_rect_clamped(inner: Rect2i, pad: int, clip: Rect2i) -> Rect2i:
+	var x0 := maxi(clip.position.x, inner.position.x - pad)
+	var y0 := maxi(clip.position.y, inner.position.y - pad)
+	var x1 := mini(clip.position.x + clip.size.x - 1, inner.position.x + inner.size.x - 1 + pad)
+	var y1 := mini(clip.position.y + clip.size.y - 1, inner.position.y + inner.size.y - 1 + pad)
+	return Rect2i(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+
+
+static func family_mask_ink_rect(idx: int, pad: int = INK_BOUNDS_PAD_MAX) -> Rect2i:
 	var path := ProjectSettings.globalize_path("%sfamily_%d.png" % [FAMILY_DIR, idx])
 	var img := Image.load_from_file(path)
 	if img == null or img.is_empty():
@@ -108,6 +118,7 @@ static func family_mask_ink_rect(idx: int, pad: int = 6) -> Rect2i:
 
 
 static func _ink_rect_in_region(img: Image, region: Rect2i, is_ink: Callable, pad: int) -> Rect2i:
+	pad = clampi(pad, 0, INK_BOUNDS_PAD_MAX)
 	var min_x := region.position.x + region.size.x
 	var max_x := region.position.x - 1
 	var min_y := region.position.y + region.size.y
@@ -132,11 +143,11 @@ static func _ink_rect_in_region(img: Image, region: Rect2i, is_ink: Callable, pa
 
 
 static func _is_liked_board_stroke(c: Color) -> bool:
-	## Black pencil on white board — any dark mark counts.
+	## Black pencil on white board — stroke only (skip gray paper wash).
 	if c.a < 0.12:
 		return false
 	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-	return lum < 0.72
+	return lum < 0.58
 
 
 static func _ensure_liked_sheet() -> void:

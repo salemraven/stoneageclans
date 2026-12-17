@@ -7,7 +7,7 @@ const FAMILY_DIR := "res://assets/characters/noses_example/"
 const OUT := "/opt/cursor/artifacts/nose_bounding_sheet.png"
 const BOX := Color(0.82, 0.1, 0.1, 1.0)
 const GRID_COLS := 4
-const BOX_PAD := 8
+const BOX_PAD := ProceduralNose.INK_BOUNDS_PAD_MAX
 const SAMPLE_COLS := 8
 const SAMPLE_CELL := 124
 
@@ -30,9 +30,14 @@ func _init() -> void:
 	if ref != null:
 		_blit_ref(out, ref, Vector2i(0, y))
 		for idx in ProceduralNose.FAMILY_COUNT:
-			var cell := ProceduralNose.liked_sheet_crop_rect_for_index(idx + 1)
-			cell.position.y += y
+			var cell_local := ProceduralNose.liked_sheet_crop_rect_for_index(idx + 1)
 			var r: Rect2i = ProceduralNose.liked_sheet_ink_rect_for_index(idx + 1, BOX_PAD)
+			var cell_bottom := cell_local.position.y + cell_local.size.y
+			var box_bottom := r.position.y + r.size.y
+			if box_bottom > cell_bottom + BOX_PAD:
+				push_warning(
+					"liked nose%d box too tall bottom=%d cell_bottom=%d" % [idx + 1, box_bottom, cell_bottom]
+				)
 			r.position.y += y
 			_stroke_rect_cleared(out, r, BOX, 2, ProceduralNose._is_liked_board_stroke)
 			_label_num(out, r, idx + 1)
@@ -73,8 +78,10 @@ func _blit_family_grid(dst: Image, at: Vector2i, tile: int) -> void:
 				if not ProceduralNose._is_family_ink(c):
 					continue
 				dst.set_pixel(bx + px, by + py, c)
-		var tile_region := Rect2i(ox, oy, tile, tile)
-		var box := ProceduralNose._ink_rect_in_region(dst, tile_region, ProceduralNose._is_family_ink, BOX_PAD)
+		var inner := ProceduralNose._ink_rect_in_region(
+			dst, Rect2i(ox, oy, tile, tile), ProceduralNose._is_family_ink, 0
+		)
+		var box := ProceduralNose._pad_ink_rect_clamped(inner, BOX_PAD, Rect2i(ox, oy, tile, tile))
 		_stroke_rect_cleared(dst, box, BOX, 2, ProceduralNose._is_family_ink)
 		_label_num(dst, box, idx + 1)
 		print("family%d box %s" % [idx + 1, box])
