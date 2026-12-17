@@ -7,7 +7,7 @@ bash tools/check_noses.sh
 godot --path . --headless -s res://tools/export_nose_bounding_sheet.gd
 ```
 
-`nose_bounding_sheet.png` — one red box per nose = `_REF_CROP_RECTS` in code.
+`nose_bounding_sheet.png` — **16** cells on `nose_liked_variations_3.png` (4×4); game noses load `family_1.png`…`family_16.png` (full stroke, not half-crops).
 
 - **PASS** → open `Tests/logs/nose_check/`  
   - `crop_colN.png` — raw ink in each box (should be one nose only)  

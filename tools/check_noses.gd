@@ -8,6 +8,7 @@ const OUT_DIR := "res://Tests/logs/nose_check"
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 	var ok := true
+	ok = _check_family_tips() and ok
 	ok = _export_column_crops() and ok
 	ok = _export_ref_vs_sampled() and ok
 	ok = _export_five_on_tan() and ok
@@ -16,6 +17,18 @@ func _init() -> void:
 		quit(1)
 	print("NOSE_CHECK_PASS open %s" % OUT_DIR)
 	quit(0)
+
+
+func _check_family_tips() -> bool:
+	var pass_all := true
+	for id in range(1, ProceduralNose.FAMILY_COUNT + 1):
+		var sid := str(id)
+		if not ProceduralNose.tip_margin_ok(sid):
+			push_error("family %s tip margin %d" % [sid, ProceduralNose.tip_margin_right_px(sid)])
+			pass_all = false
+		else:
+			print("family%d tip_r=%d ok" % [id, ProceduralNose.tip_margin_right_px(sid)])
+	return pass_all
 
 
 func _export_column_crops() -> bool:

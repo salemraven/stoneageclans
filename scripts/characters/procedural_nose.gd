@@ -7,6 +7,11 @@ const TEX_W := 64
 const TEX_H := 64
 const STROKE_RGB := Color(0.50, 0.45, 0.40, 1.0)
 const REF_PATH := "res://guides/nose_line_reference.png"
+const LIKED_SHEET_PATH := "res://guides/nose_liked_variations_3.png"
+const FAMILY_DIR := "res://assets/characters/noses_example/"
+const LIKED_GRID_COLS := 4
+const LIKED_GRID_ROWS := 4
+const FAMILY_COUNT := 16
 const PLACEMENT_BIAS_X := 6.0
 const INK_THICKEN_RADIUS := 1
 ## East-facing profile: tip is +X; keep ink away from texture right edge and from crop right when slicing.
@@ -25,6 +30,7 @@ const _GEN_STYLE_TO_ART := {
 static var _cache: Dictionary = {}
 static var _align_cache: Dictionary = {}
 static var _ref_sheet: Image
+static var _liked_sheet: Image
 static var _ref_columns: int = 5
 ## Non-overlapping columns on guides/nose_line_reference.png (505×127). Previous rects overlapped
 ## (e.g. col2 started at 98 while col1 ended at 104), which pulled the next nose into the slice.
@@ -55,14 +61,46 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v18:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "family:v1:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
-	var built := _build_from_reference(spec)
+	var built := _build_for_spec(spec)
 	_align_cache[art_id] = built["align_offset"]
 	var tex := ImageTexture.create_from_image(built["image"])
 	_cache[key] = tex
 	return tex
+
+
+static func liked_sheet_crop_rect_for_index(idx: int) -> Rect2i:
+	## idx 1–16, row-major on guides/nose_liked_variations_3.png (4×4).
+	_ensure_liked_sheet()
+	var i := clampi(idx - 1, 0, FAMILY_COUNT - 1)
+	var col := i % LIKED_GRID_COLS
+	var row := i / LIKED_GRID_COLS
+	var w := _liked_sheet.get_width()
+	var h := _liked_sheet.get_height()
+	var x0 := col * w / LIKED_GRID_COLS
+	var x1 := (col + 1) * w / LIKED_GRID_COLS
+	var y0 := row * h / LIKED_GRID_ROWS
+	var y1 := (row + 1) * h / LIKED_GRID_ROWS
+	return Rect2i(x0, y0, x1 - x0, y1 - y0)
+
+
+static func _ensure_liked_sheet() -> void:
+	if _liked_sheet != null and not _liked_sheet.is_empty():
+		return
+	var path := ProjectSettings.globalize_path(LIKED_SHEET_PATH)
+	_liked_sheet = Image.load_from_file(path)
+	if _liked_sheet == null or _liked_sheet.is_empty():
+		push_error("ProceduralNose: missing %s" % LIKED_SHEET_PATH)
+		_liked_sheet = Image.create(1, 1, false, Image.FORMAT_RGBA8)
+
+
+static func _build_for_spec(spec: Dictionary) -> Dictionary:
+	var idx: int = int(spec.get("idx", 2))
+	if idx >= 1 and idx <= FAMILY_COUNT and _family_png_exists(idx):
+		return _build_from_family(idx, float(spec["width_mul"]), float(spec["len_mul"]))
+	return _build_from_reference(spec)
 
 
 static func visual_align_offset(art_id: String) -> Vector2:
@@ -82,22 +120,22 @@ static func tint_for_skin(skin: Color) -> Color:
 
 static func content_width_px(art_id: String) -> float:
 	var spec := _spec_for_art_id(art_id)
-	var built := _build_from_reference(spec)
+	var built := _build_for_spec(spec)
 	return _ink_width_px(built["image"])
 
 
 static func _spec_for_art_id(art_id: String) -> Dictionary:
 	var idx := 2
 	if art_id.is_valid_int():
-		idx = clampi(int(art_id), 1, 14)
+		idx = clampi(int(art_id), 1, FAMILY_COUNT)
 	var col := (idx - 1) % _ref_columns
 	var lm := 1.0
 	var wm := 1.0
-	if idx > 5:
-		var t := float(idx - 6) / 8.0
-		lm = lerpf(0.98, 1.04, t)
-		wm = lerpf(0.98, 1.03, t)
 	return {"column": col, "len_mul": lm, "width_mul": wm, "idx": idx}
+
+
+static func _family_png_exists(idx: int) -> bool:
+	return FileAccess.file_exists("%sfamily_%d.png" % [FAMILY_DIR, idx])
 
 
 static func _ensure_ref_sheet() -> void:
@@ -108,6 +146,47 @@ static func _ensure_ref_sheet() -> void:
 	if _ref_sheet == null or _ref_sheet.is_empty():
 		push_error("ProceduralNose: missing %s" % REF_PATH)
 		_ref_sheet = Image.create(1, 1, false, Image.FORMAT_RGBA8)
+
+
+static func _build_from_family(idx: int, wm: float, lm: float) -> Dictionary:
+	var path := ProjectSettings.globalize_path("%sfamily_%d.png" % [FAMILY_DIR, idx])
+	var src := Image.load_from_file(path)
+	if src == null or src.is_empty():
+		push_error("ProceduralNose: missing family %d" % idx)
+		return {"image": _blank_tex_image(), "align_offset": Vector2.ZERO}
+	var crop := _extract_family_ink(src)
+	crop = _trim_to_ink_bounds_asymmetric(crop, 6, 6, 6)
+	_thicken_ink(crop, INK_THICKEN_RADIUS)
+	var scale_mul := Vector2(wm, lm)
+	var fitted := _fit_to_canvas(crop, scale_mul, false)
+	var bridge_crop := _bridge_point_in_crop(crop)
+	var bridge_tex: Vector2 = fitted["offset"] + Vector2(
+		bridge_crop.x * fitted["dst_size"].x / float(maxi(crop.get_width(), 1)),
+		bridge_crop.y * fitted["dst_size"].y / float(maxi(crop.get_height(), 1))
+	)
+	var center := Vector2(float(TEX_W), float(TEX_H)) * 0.5
+	var align: Vector2 = center - bridge_tex + Vector2(PLACEMENT_BIAS_X, 0.0)
+	return {"image": fitted["image"], "align_offset": align}
+
+
+static func _extract_family_ink(src: Image) -> Image:
+	src = src.duplicate()
+	src.convert(Image.FORMAT_RGBA8)
+	var out := Image.create(src.get_width(), src.get_height(), false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	for y in src.get_height():
+		for x in src.get_width():
+			if not _is_family_ink(src.get_pixel(x, y)):
+				continue
+			out.set_pixel(x, y, Color(1, 1, 1, 1))
+	return out
+
+
+static func _is_family_ink(c: Color) -> bool:
+	if c.a < 0.08:
+		return false
+	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+	return lum > 0.10 and lum < 0.92
 
 
 static func _build_from_reference(spec: Dictionary) -> Dictionary:
@@ -145,7 +224,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
 	var bridge_crop := _bridge_point_in_crop(crop)
 	var scale_mul := Vector2(wm, lm)
-	var fitted := _fit_to_canvas(crop, scale_mul)
+	var fitted := _fit_to_canvas(crop, scale_mul, true)
 	var bridge_tex: Vector2 = fitted["offset"] + Vector2(
 		bridge_crop.x * fitted["dst_size"].x / float(crop.get_width()),
 		bridge_crop.y * fitted["dst_size"].y / float(crop.get_height())
@@ -393,7 +472,7 @@ static func _bridge_point_in_crop(crop: Image) -> Vector2:
 	return best
 
 
-static func _fit_to_canvas(crop: Image, scale_mul: Vector2) -> Dictionary:
+static func _fit_to_canvas(crop: Image, scale_mul: Vector2, tip_anchor_right: bool = true) -> Dictionary:
 	var out := Image.create(TEX_W, TEX_H, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0, 0, 0, 0))
 	var margin := CANVAS_EDGE_MARGIN
@@ -405,8 +484,12 @@ static func _fit_to_canvas(crop: Image, scale_mul: Vector2) -> Dictionary:
 	var dst_h := maxi(int(roundf(ch * fit * scale_mul.y)), 1)
 	var resized := crop.duplicate()
 	resized.resize(dst_w, dst_h, Image.INTERPOLATE_NEAREST)
-	var ox := int(roundf(float(TEX_W) - TIP_ANCHOR_MARGIN_RIGHT - float(dst_w)))
-	ox = clampi(ox, int(CANVAS_EDGE_MARGIN), maxi(int(CANVAS_EDGE_MARGIN), int(TEX_W - CANVAS_EDGE_MARGIN) - dst_w))
+	var ox: int
+	if tip_anchor_right:
+		ox = int(roundf(float(TEX_W) - TIP_ANCHOR_MARGIN_RIGHT - float(dst_w)))
+		ox = clampi(ox, int(CANVAS_EDGE_MARGIN), maxi(int(CANVAS_EDGE_MARGIN), int(TEX_W - CANVAS_EDGE_MARGIN) - dst_w))
+	else:
+		ox = int((TEX_W - dst_w) / 2)
 	var oy := int((TEX_H - dst_h) / 2)
 	for y in dst_h:
 		for x in dst_w:
