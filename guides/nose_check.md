@@ -7,7 +7,7 @@ bash tools/check_noses.sh
 godot --path . --headless -s res://tools/export_nose_bounding_sheet.gd
 ```
 
-Red = current crop rects, green = ink inside crop, blue/magenta = suggested bounds (`Tests/logs` + `nose_bounding_sheet.png` in artifacts when run on cloud).
+`nose_bounding_sheet.png` — one red box per nose = `_REF_CROP_RECTS` in code.
 
 - **PASS** → open `Tests/logs/nose_check/`  
   - `crop_colN.png` — raw ink in each box (should be one nose only)  
