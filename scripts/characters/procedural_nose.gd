@@ -28,12 +28,13 @@ static var _ref_sheet: Image
 static var _ref_columns: int = 5
 ## Non-overlapping columns on guides/nose_line_reference.png (505×127). Previous rects overlapped
 ## (e.g. col2 started at 98 while col1 ended at 104), which pulled the next nose into the slice.
+## Tight per-nose boxes from ink blobs on guides/nose_line_reference.png (see tools/export_nose_bounding_sheet.gd).
 const _REF_CROP_RECTS: Array[Rect2i] = [
-	Rect2i(36, 21, 71, 90),
-	Rect2i(108, 21, 90, 88),
-	Rect2i(198, 21, 109, 90),
-	Rect2i(308, 21, 90, 90),
-	Rect2i(399, 21, 90, 90),
+	Rect2i(64, 21, 48, 92),
+	Rect2i(176, 21, 48, 92),
+	Rect2i(266, 21, 50, 92),
+	Rect2i(352, 21, 50, 92),
+	Rect2i(431, 21, 50, 92),
 ]
 
 
@@ -54,7 +55,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v17:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v18:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)

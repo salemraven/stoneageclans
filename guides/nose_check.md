@@ -4,7 +4,10 @@ Left-side junk on a face nose is almost always **the wrong slice box** on `guide
 
 ```bash
 bash tools/check_noses.sh
+godot --path . --headless -s res://tools/export_nose_bounding_sheet.gd
 ```
+
+Red = current crop rects, green = ink inside crop, blue/magenta = suggested bounds (`Tests/logs` + `nose_bounding_sheet.png` in artifacts when run on cloud).
 
 - **PASS** → open `Tests/logs/nose_check/`  
   - `crop_colN.png` — raw ink in each box (should be one nose only)  
