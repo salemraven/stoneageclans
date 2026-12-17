@@ -24,11 +24,11 @@ static var _ref_columns: int = 5
 ## Non-overlapping columns on guides/nose_line_reference.png (505×127). Previous rects overlapped
 ## (e.g. col2 started at 98 while col1 ended at 104), which pulled the next nose into the slice.
 const _REF_CROP_RECTS: Array[Rect2i] = [
-	Rect2i(36, 21, 68, 92),
-	Rect2i(110, 21, 86, 90),
-	Rect2i(202, 21, 105, 92),
-	Rect2i(312, 21, 85, 92),
-	Rect2i(403, 21, 86, 92),
+	Rect2i(36, 21, 70, 90),
+	Rect2i(108, 21, 90, 88),
+	Rect2i(198, 21, 109, 90),
+	Rect2i(308, 21, 89, 90),
+	Rect2i(399, 21, 90, 90),
 ]
 
 
@@ -49,7 +49,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v12:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v13:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -119,13 +119,8 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 	crop = _trim_to_ink_bounds(crop, 2)
 	if idx == 13:
 		_prune_nose13_extraneous_left(crop)
-	elif col == 0:
-		_prune_neighbor_bleed_left(crop)
-		_drop_left_edge_specks(crop)
-	else:
-		_prune_detached_left_margin(crop, 0.16)
-		_prune_neighbor_bleed_left(crop)
-		_drop_left_edge_specks(crop)
+	_prune_neighbor_bleed_left(crop)
+	_drop_left_edge_specks(crop)
 	crop = _trim_to_ink_bounds(crop, 4)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
