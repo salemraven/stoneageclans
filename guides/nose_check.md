@@ -1,0 +1,14 @@
+# Nose bleed — one check
+
+Left-side junk on a face nose is almost always **the wrong slice box** on `guides/nose_line_reference.png`.
+
+```bash
+bash tools/check_noses.sh
+```
+
+- **PASS** → open `Tests/logs/nose_check/`  
+  - `crop_colN.png` — raw ink in each box (should be one nose only)  
+  - `ref_vs_sampled.png` — top row = crop, bottom = what the game draws  
+- **FAIL** → fix `_REF_CROP_RECTS` in `scripts/characters/procedural_nose.gd` for that column (no overlap with the next nose), run again.
+
+Do not share face previews until this passes.
