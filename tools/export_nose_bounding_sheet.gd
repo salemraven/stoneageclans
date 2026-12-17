@@ -4,8 +4,7 @@ extends SceneTree
 const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
 const LIKED := "res://guides/nose_liked_variations_3.png"
 const FAMILY_DIR := "res://assets/characters/noses_example/"
-const OUT := "/opt/cursor/artifacts/nose_bounding_sheet.png"
-const MANIFEST := "/opt/cursor/artifacts/nose_bounding_sheet_ids.txt"
+const DEFAULT_OUT := "res://Tests/logs/nose_bounding_sheet.png"
 const BOX := Color(0.82, 0.1, 0.1, 1.0)
 const BADGE_FG := Color(0.55, 0.05, 0.05, 1.0)
 const BADGE_BG := Color(1.0, 0.97, 0.82, 1.0)
@@ -30,6 +29,9 @@ const SAMPLE_COLS := 8
 const SAMPLE_CELL := 124
 
 func _init() -> void:
+	var paths := _output_paths()
+	var out_png: String = paths["png"]
+	var out_txt: String = paths["manifest"]
 	var tile := 220
 	var pad_section := 12
 	var family_h := tile * GRID_COLS + pad_section
@@ -75,15 +77,32 @@ func _init() -> void:
 
 	_paint_section_title(out, Vector2i(6, y - 66), "PROC")
 	_blit_sampled_grid(out, Vector2i(0, y), manifest)
-	out.save_png(OUT)
-	_write_manifest(manifest)
-	print("NOSE_BOUNDING_SHEET %s (16 families + liked ink boxes + samples)" % OUT)
-	print("NOSE_BOUNDING_MANIFEST %s" % MANIFEST)
+	_ensure_parent_dir(out_png)
+	out.save_png(out_png)
+	_write_manifest(manifest, out_txt)
+	print("NOSE_BOUNDING_SHEET %s" % out_png)
+	print("NOSE_BOUNDING_MANIFEST %s" % out_txt)
+	print("OPEN: zoom the PNG — yellow badges 1-16 on each box; big 1/2/3 = section.")
 	quit(0)
 
 
-func _write_manifest(lines: PackedStringArray) -> void:
-	var f := FileAccess.open(MANIFEST, FileAccess.WRITE)
+func _output_paths() -> Dictionary:
+	var png := ProjectSettings.globalize_path(DEFAULT_OUT)
+	var args := OS.get_cmdline_args()
+	for i in args.size():
+		if args[i] == "--out" and i + 1 < args.size():
+			png = args[i + 1]
+	var base := png.get_basename()
+	return {"png": png, "manifest": "%s_ids.txt" % base}
+
+
+func _ensure_parent_dir(abs_png: String) -> void:
+	var dir := abs_png.get_base_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+
+
+func _write_manifest(lines: PackedStringArray, path: String) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		for line in lines:
 			f.store_line(line)
