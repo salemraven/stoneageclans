@@ -7,9 +7,15 @@ bash tools/check_noses.sh
 godot --path . --headless -s res://tools/export_nose_bounding_sheet.gd
 ```
 
-**Bounding sheet:** open **`Tests/logs/nose_bounding_sheet.png`** — one **4×4** of `family_1`…`family_16`, red box + cream badge **1–16** on each cell.
+## Bounding sheet (locked)
 
-Optional custom path: `--out /path/to/nose_bounding_sheet.png`
+**What:** one **4×4** of shipped art only — `assets/characters/noses_example/family_1.png` … `family_16.png`.  
+**Red box:** tight grey stroke bounds + **≤5 px** pad (not full tile).  
+**Labels:** cream badge **1–16** top-left of each cell (row-major).  
+**Output:** `Tests/logs/nose_bounding_sheet.png` (+ `nose_bounding_sheet_ids.txt`).  
+**Do not** add liked-board or procedural rows to this export without director OK.
+
+Optional: `--out /path/to/nose_bounding_sheet.png`
 
 - **PASS** → open `Tests/logs/nose_check/`  
   - `crop_colN.png` — raw ink in each box (should be one nose only)  
