@@ -271,6 +271,11 @@ func _run() -> void:
 		print("RAID_MOTIVE pen_fail ok=no")
 	else:
 		print("RAID_MOTIVE pen_fail ok=yes")
+	if not Picker.prize_follow_lost(true, false) or Picker.prize_follow_lost(true, true):
+		failed += 1
+		print("RAID_MOTIVE prize_follow_lost ok=no")
+	else:
+		print("RAID_MOTIVE prize_follow_lost ok=yes")
 
 	if Picker.is_food_goal_done(false, true, false):
 		failed += 1

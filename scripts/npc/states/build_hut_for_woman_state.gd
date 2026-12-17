@@ -258,6 +258,16 @@ func can_enter() -> bool:
 	# A hut for a woman waits. He stays with the hunting party until that hunt is over.
 	if bool(npc.get_meta("hunt_joined", false)):
 		return false
+	# The raid comes first, and so does a camp that still has an enemy inside it.
+	if bool(npc.get_meta("raid_joined", false)):
+		return false
+	if bool(npc.get_meta("raid_home_posted", false)):
+		return false
+	var home: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+	if home != null and is_instance_valid(home):
+		var brain: Variant = home.get("clan_brain")
+		if brain != null and brain.has_method("_intruder_still_inside") and bool(brain.call("_intruder_still_inside")):
+			return false
 	if not npc.has_meta(META_QUEUE):
 		return false
 	var q: Array = npc.get_meta(META_QUEUE) as Array

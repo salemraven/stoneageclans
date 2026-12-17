@@ -38,3 +38,12 @@ func setup(desc: Dictionary) -> void:
 	add_child(sprite)
 	if YSortUtils:
 		YSortUtils.update_tree_draw_order(sprite, self, tex)
+	_fade_if_raid_watch(sprite)
+
+
+func _fade_if_raid_watch(sprite_node: CanvasItem) -> void:
+	if DebugConfig == null:
+		return
+	if not (bool(DebugConfig.get("enable_raid_capture_proof")) or bool(DebugConfig.get("enable_ai_combat_observe"))):
+		return
+	sprite_node.modulate.a = 0.12

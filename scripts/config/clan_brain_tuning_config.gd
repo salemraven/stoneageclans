@@ -56,6 +56,10 @@ var raid_motive_min_morale: float = 30.0
 var raid_take_women_count: int = 1
 var raid_weaken_kills: int = 2
 var raid_defender_interrupt_radius: float = 200.0
+var raid_home_stall_sec: float = 120.0
+var raid_approach_throws: int = 2
+var raid_return_dist_mult: float = 1.6
+var raid_return_speed_mult: float = 0.7
 
 
 func _ready() -> void:
@@ -156,6 +160,10 @@ func get_raid_tune_snapshot() -> Dictionary:
 		"raid_take_women_count": get_raid_take_women_count(),
 		"raid_weaken_kills": get_raid_weaken_kills(),
 		"raid_defender_interrupt_radius": maxf(raid_defender_interrupt_radius, 40.0),
+		"raid_home_stall_sec": maxf(raid_home_stall_sec, 1.0),
+		"raid_approach_throws": maxi(raid_approach_throws, 1),
+		"raid_return_dist_mult": maxf(raid_return_dist_mult, 1.0),
+		"raid_return_speed_mult": clampf(raid_return_speed_mult, 0.2, 1.0),
 	}
 
 

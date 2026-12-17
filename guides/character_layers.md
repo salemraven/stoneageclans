@@ -105,6 +105,8 @@ On `HeadPivot`, back to front: **head, nose, brow, hair, eyes, hat**. Eyes stay 
 
 Which nose, which brow, eye size, eye shape, and pupil color come from the genome. The drawn nose and brow are slot 0. A separate strength gene, one for the nose and one for the brow, makes one parent more likely to pass the feature they wear. A new picture shows up about 1 in 50 copies. Rules: [bible/genetics.md](../bible/genetics.md) § Face genes. Blink and gaze are cosmetic only (not genes, not networked).
 
+**Example-line noses (in progress):** art rules for making more noses like the pick sheet — soft tips, no L-bridge, mild warp — [nose_examples.md](nose_examples.md).
+
 ---
 
 ## Planned: circle hands (near future)

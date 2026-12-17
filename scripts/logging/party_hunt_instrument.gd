@@ -481,7 +481,7 @@ func _clan_leader_node(clan_name: String) -> Node:
 	if claim == null:
 		return null
 	var owner: Variant = claim.get("owner_npc")
-	if owner is Node and is_instance_valid(owner):
+	if is_instance_valid(owner) and owner is Node:
 		return owner
 	return null
 

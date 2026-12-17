@@ -66,6 +66,7 @@ class_name CharacterCardLayerLayout
 ## Receipt 2026-10-18T02:11:13 (eyes-edit idle copy).
 @export var nose_texture_path: String = "res://assets/characters/Noses/nose2.png"
 @export var nose_local_px: Vector2 = Vector2(19.81, -147.61)
+## Fitted base from tuner; runtime multiplies by nose_size_* genes (see bible/genetics.md).
 @export var nose_scale_mul: float = 0.9
 
 ## brow4.png on HeadPivot. East-facing; X mirrors when the body faces left.
@@ -73,3 +74,70 @@ class_name CharacterCardLayerLayout
 @export var brow_texture_path: String = "res://assets/characters/Brow/brow4.png"
 @export var brow_local_px: Vector2 = Vector2(17.13, -173.5)
 @export var brow_scale_mul: float = 0.9
+
+## Emotion mouth on HeadPivot (angry/fear/neutral/sad/happy). Grey-144 + skin modulate.
+## First-pass placement under liked-sheet nose; tune in --face-edit.
+@export var mouth_emotion: String = "neutral"
+@export var mouth_local_px: Vector2 = Vector2(58.0, -98.0)
+## Fitted base from tuner; runtime multiplies by mouth_size_* genes.
+@export var mouth_scale_mul: float = 0.375
+@export var mouth_visible: bool = false
+
+## Per-emotion tuner fit (angry/fear/neutral/sad/happy). East-facing HeadPivot px + fitted scale.
+@export var mouth_local_by_emotion: Dictionary = {}
+@export var mouth_scale_by_emotion: Dictionary = {}
+
+
+const MOUTH_EMOTION_IDS: Array[String] = ["angry", "fear", "neutral", "sad", "happy"]
+
+
+static func normalize_mouth_emotion_id(emotion: String) -> String:
+	var id := emotion.strip_edges().to_lower()
+	if id in MOUTH_EMOTION_IDS:
+		return id
+	return "neutral"
+
+
+func ensure_mouth_tune_defaults() -> void:
+	var seed_local := mouth_local_px
+	var seed_scale := mouth_scale_mul
+	for emo in MOUTH_EMOTION_IDS:
+		if not mouth_local_by_emotion.has(emo):
+			mouth_local_by_emotion[emo] = seed_local
+		if not mouth_scale_by_emotion.has(emo):
+			mouth_scale_by_emotion[emo] = seed_scale
+
+
+func get_mouth_local_for_emotion(emotion: String) -> Vector2:
+	ensure_mouth_tune_defaults()
+	var id := normalize_mouth_emotion_id(emotion)
+	var v = mouth_local_by_emotion.get(id, mouth_local_px)
+	return v as Vector2 if v is Vector2 else mouth_local_px
+
+
+func get_mouth_scale_for_emotion(emotion: String) -> float:
+	ensure_mouth_tune_defaults()
+	var id := normalize_mouth_emotion_id(emotion)
+	var v = mouth_scale_by_emotion.get(id, mouth_scale_mul)
+	return float(v) if v != null else mouth_scale_mul
+
+
+func set_mouth_tune_for_emotion(emotion: String, local: Vector2, scale: float) -> void:
+	ensure_mouth_tune_defaults()
+	var id := normalize_mouth_emotion_id(emotion)
+	mouth_local_by_emotion[id] = local
+	mouth_scale_by_emotion[id] = clampf(scale, 0.05, 2.5)
+	if normalize_mouth_emotion_id(mouth_emotion) == id:
+		mouth_local_px = local
+		mouth_scale_mul = mouth_scale_by_emotion[id]
+
+
+func mouth_receipt_tunes() -> Dictionary:
+	ensure_mouth_tune_defaults()
+	var out: Dictionary = {}
+	for emo in MOUTH_EMOTION_IDS:
+		out[emo] = {
+			"local_px": get_mouth_local_for_emotion(emo),
+			"scale_mul": get_mouth_scale_for_emotion(emo),
+		}
+	return out

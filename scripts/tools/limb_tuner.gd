@@ -74,6 +74,11 @@ var _nose_catalog: PackedStringArray = PackedStringArray()
 var _brow_size_slider: HSlider
 var _brow_size_spin: SpinBox
 var _syncing_brow_size_ui := false
+var _face_emotion_label: Label
+var _face_nose_label: Label
+var _face_emotion_tab_bar: TabBar
+var _face_liked_nose_family: int = 1
+const FACE_EMOTIONS: PackedStringArray = ["angry", "fear", "neutral", "sad", "happy"]
 @onready var _summary_label: Label = $UI/Panel/Margin/Scroll/VBox/SummaryLabel
 @onready var _status_label: Label = $UI/Panel/Margin/Scroll/VBox/StatusLabel
 @onready var _upper_arm_length_spin: SpinBox = $UI/Panel/Margin/Scroll/VBox/TunerSection/ArmsSection/ArmLengthRow/UpperArmLengthSpin
@@ -114,7 +119,11 @@ var _hair_handle: LimbTunerHandle
 var _eye_left_handle: LimbTunerHandle
 var _eye_right_handle: LimbTunerHandle
 var _nose_handle: LimbTunerHandle
+var _mouth_handle: LimbTunerHandle
 var _brow_handle: LimbTunerHandle
+var _mouth_size_slider: HSlider
+var _mouth_size_spin: SpinBox
+var _syncing_mouth_size_ui := false
 var _was_combat_preview_busy: bool = false
 var _club_combat_pins_sync_queued: bool = false
 ## Attack row spear: "windup" | "strike" — which overlay row Save all writes.
@@ -303,7 +312,7 @@ func _finish_startup() -> void:
 		call_deferred("_begin_walk1_preview_session")
 	elif _wants_none_idle_play_startup() or _wants_none_idle_edit_startup():
 		call_deferred("_begin_none_idle_session")
-	elif _wants_eyes_edit_startup():
+	elif _wants_face_edit_startup() or _wants_eyes_edit_startup():
 		call_deferred("_begin_eyes_edit_session")
 	elif _wants_hair_edit_startup():
 		call_deferred("_begin_hair_edit_session")
@@ -1321,9 +1330,17 @@ func _wants_hair_edit_startup() -> bool:
 
 
 func _wants_eyes_edit_startup() -> bool:
+	if _wants_face_edit_startup():
+		return true
 	if "--eyes-edit" in OS.get_cmdline_user_args():
 		return true
 	return "--eyes-edit" in OS.get_cmdline_args()
+
+
+func _wants_face_edit_startup() -> bool:
+	if "--face-edit" in OS.get_cmdline_user_args():
+		return true
+	return "--face-edit" in OS.get_cmdline_args()
 
 
 func _wants_clothing_edit_startup() -> bool:
@@ -2022,10 +2039,14 @@ func _begin_eyes_edit_session() -> void:
 	if _weapon_section and _weapon_section.get_parent():
 		_weapon_section.get_parent().move_child(_weapon_section, 0)
 	_apply_eyes_edit_view()
+	_apply_mouth_in_eyes_edit_session()
+	if _wants_face_edit_startup():
+		_apply_face_edit_only_extras()
 	_sync_eye_handle_positions()
 	if _status_label:
 		_status_label.text = (
-			"Brow — ← → keys or buttons swap the picture · drag to move · Copy saves it"
+			"Face — drag brow / nose / mouth · Nose + Mouth + Brow size sliders · "
+			+ "Save Animation · Copy for chat"
 		)
 
 
@@ -2046,7 +2067,7 @@ func _apply_eyes_edit_view() -> void:
 	_sync_brow_size_ui()
 	if header is Label:
 		header.visible = true
-		header.text = "Brow"
+		header.text = "Face"
 	elif header:
 		header.visible = true
 	if help is Label:
@@ -2054,7 +2075,11 @@ func _apply_eyes_edit_view() -> void:
 		var look := ""
 		if _rig.body_visual and _rig.body_visual.has_method("gaze_caption"):
 			look = " " + str(_rig.body_visual.call("gaze_caption"))
-		help.text = "← → keys or the buttons swap the brow. Drag the brow to move it." + look
+		help.text = (
+			"Drag brow, nose, or mouth. Sliders change size. ← → brows · [ ] liked nose · "
+			+ "1–5 mouth emotion. Save Animation writes layout."
+			+ look
+		)
 	elif help:
 		help.visible = false
 	if rotation_row:
@@ -2066,17 +2091,277 @@ func _apply_eyes_edit_view() -> void:
 	if size_label:
 		size_label.text = "Nose size"
 	_syncing_weapon_size_ui = true
+	var nose_mul := _rig.nose_scale_mul() if _rig.has_method("nose_scale_mul") else 0.9
 	if _weapon_size_slider:
 		_weapon_size_slider.min_value = 0.25
 		_weapon_size_slider.max_value = 2.5
 		_weapon_size_slider.step = 0.05
-		_weapon_size_slider.value = _rig.nose_scale_mul()
+		_weapon_size_slider.value = nose_mul
 	if _weapon_size_spin:
 		_weapon_size_spin.min_value = 0.25
 		_weapon_size_spin.max_value = 2.5
 		_weapon_size_spin.step = 0.05
-		_weapon_size_spin.value = _rig.nose_scale_mul()
+		_weapon_size_spin.value = nose_mul
 	_syncing_weapon_size_ui = false
+	var brow_picker := _weapon_section.get_node_or_null("BrowPickerRow") as CanvasItem if _weapon_section else null
+	if brow_picker:
+		brow_picker.visible = not _wants_face_edit_startup()
+	if _brow_size_slider and _brow_size_slider.get_parent():
+		(_brow_size_slider.get_parent() as CanvasItem).visible = not _wants_face_edit_startup()
+
+
+func _commit_mouth_layout_before_persist() -> void:
+	if _rig == null or _rig.body_visual == null:
+		return
+	if _rig.body_visual.has_method("commit_mouth_tune"):
+		_rig.body_visual.call("commit_mouth_tune")
+
+
+func _apply_mouth_in_eyes_edit_session() -> void:
+	if not _wants_eyes_edit_startup() or _rig == null:
+		return
+	_ensure_mouth_size_row()
+	_ensure_face_emotion_ui()
+	var layout := _rig.get_layer_layout() if _rig.has_method("get_layer_layout") else null
+	if layout != null and layout.has_method("ensure_mouth_tune_defaults"):
+		layout.ensure_mouth_tune_defaults()
+	_sync_mouth_size_ui()
+	_sync_face_emotion_ui()
+	var Phenotype = load("res://scripts/genetics/phenotype.gd")
+	if Phenotype.USE_PROCEDURAL_NOSE and _rig.has_method("set_liked_nose_family"):
+		if _rig.has_method("liked_nose_family"):
+			_face_liked_nose_family = clampi(_rig.liked_nose_family(), 1, 16)
+		_rig.set_liked_nose_family(_face_liked_nose_family)
+		_sync_face_nose_label()
+	if _rig.has_method("set_mouth_visible"):
+		_rig.set_mouth_visible(true)
+
+
+func _ensure_mouth_size_row() -> void:
+	if _mouth_size_slider != null or _weapon_section == null:
+		return
+	var row := HBoxContainer.new()
+	row.name = "MouthSizeRow"
+	row.add_theme_constant_override("separation", 8)
+	var label := Label.new()
+	label.text = "Mouth size"
+	_mouth_size_slider = HSlider.new()
+	_mouth_size_slider.custom_minimum_size = Vector2(0, 32)
+	_mouth_size_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mouth_size_slider.min_value = 0.15
+	_mouth_size_slider.max_value = 2.5
+	_mouth_size_slider.step = 0.025
+	_mouth_size_slider.value_changed.connect(_on_mouth_size_slider_changed)
+	_mouth_size_spin = SpinBox.new()
+	_mouth_size_spin.custom_minimum_size = Vector2(88, 32)
+	_mouth_size_spin.min_value = 0.15
+	_mouth_size_spin.max_value = 2.5
+	_mouth_size_spin.step = 0.025
+	_mouth_size_spin.value_changed.connect(_on_mouth_size_spin_changed)
+	row.add_child(label)
+	row.add_child(_mouth_size_slider)
+	row.add_child(_mouth_size_spin)
+	_weapon_section.add_child(row)
+
+
+func _sync_mouth_size_ui() -> void:
+	if _mouth_size_slider == null or _rig == null or not _rig.has_method("mouth_scale_mul"):
+		return
+	_syncing_mouth_size_ui = true
+	var mul := _rig.mouth_scale_mul()
+	_mouth_size_slider.value = mul
+	if _mouth_size_spin:
+		_mouth_size_spin.value = mul
+	_syncing_mouth_size_ui = false
+
+
+func _on_mouth_size_slider_changed(value: float) -> void:
+	if _syncing_mouth_size_ui:
+		return
+	_syncing_mouth_size_ui = true
+	if _mouth_size_spin:
+		_mouth_size_spin.value = value
+	_syncing_mouth_size_ui = false
+	_apply_mouth_size(value)
+
+
+func _on_mouth_size_spin_changed(value: float) -> void:
+	if _syncing_mouth_size_ui:
+		return
+	_syncing_mouth_size_ui = true
+	if _mouth_size_slider:
+		_mouth_size_slider.value = value
+	_syncing_mouth_size_ui = false
+	_apply_mouth_size(value)
+
+
+func _apply_mouth_size(value: float) -> void:
+	if _rig and _rig.has_method("set_mouth_scale_mul"):
+		_rig.set_mouth_scale_mul(value)
+		_mark_pose_dirty()
+
+
+func _apply_face_edit_only_extras() -> void:
+	## --face-edit hides genetic brow picker (mouth + liked nose only).
+	if not _wants_face_edit_startup() or _rig == null:
+		return
+	var brow_picker := _weapon_section.get_node_or_null("BrowPickerRow") as CanvasItem if _weapon_section else null
+	if brow_picker:
+		brow_picker.visible = false
+	if _brow_size_slider and _brow_size_slider.get_parent():
+		(_brow_size_slider.get_parent() as CanvasItem).visible = false
+
+
+func _ensure_face_emotion_ui() -> void:
+	if _weapon_section == null:
+		return
+	if _weapon_section.get_node_or_null("FaceEmotionTabBar") != null:
+		_face_emotion_tab_bar = _weapon_section.get_node_or_null("FaceEmotionTabBar") as TabBar
+		_bind_face_emotion_tab_bar()
+		return
+	var emotion_header := Label.new()
+	emotion_header.name = "FaceEmotionHeader"
+	emotion_header.text = "Mouth emotion (each tab: own size + place)"
+	emotion_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_weapon_section.add_child(emotion_header)
+	_weapon_section.move_child(emotion_header, 1)
+
+	_face_emotion_tab_bar = TabBar.new()
+	_face_emotion_tab_bar.name = "FaceEmotionTabBar"
+	_face_emotion_tab_bar.custom_minimum_size = Vector2(0, 40)
+	_face_emotion_tab_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_face_emotion_tab_bar.focus_mode = Control.FOCUS_ALL
+	for emotion in FACE_EMOTIONS:
+		_face_emotion_tab_bar.add_tab(emotion)
+	_face_emotion_tab_bar.tooltip_text = "Pick angry / fear / neutral / sad / happy — drag mouth per tab"
+	_bind_face_emotion_tab_bar()
+	_weapon_section.add_child(_face_emotion_tab_bar)
+	_weapon_section.move_child(_face_emotion_tab_bar, 2)
+
+	_face_emotion_label = Label.new()
+	_face_emotion_label.name = "FaceEmotionLabel"
+	_face_emotion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_face_emotion_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_weapon_section.add_child(_face_emotion_label)
+	_weapon_section.move_child(_face_emotion_label, 3)
+	_scroll_face_controls_into_view()
+
+	var nose_row := HBoxContainer.new()
+	nose_row.name = "FaceNoseFamilyRow"
+	nose_row.add_theme_constant_override("separation", 8)
+	var prev := Button.new()
+	prev.text = "["
+	prev.tooltip_text = "Previous liked-sheet nose"
+	prev.custom_minimum_size = Vector2(48, 32)
+	prev.pressed.connect(_step_face_nose_family.bind(-1))
+	var next := Button.new()
+	next.text = "]"
+	next.tooltip_text = "Next liked-sheet nose"
+	next.custom_minimum_size = Vector2(48, 32)
+	next.pressed.connect(_step_face_nose_family.bind(1))
+	_face_nose_label = Label.new()
+	_face_nose_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_face_nose_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_face_nose_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	nose_row.add_child(prev)
+	nose_row.add_child(_face_nose_label)
+	nose_row.add_child(next)
+	_weapon_section.add_child(nose_row)
+	_weapon_section.move_child(nose_row, 4)
+
+
+func _bind_face_emotion_tab_bar() -> void:
+	if _face_emotion_tab_bar == null:
+		return
+	if not _face_emotion_tab_bar.tab_selected.is_connected(_on_face_emotion_tab_selected):
+		_face_emotion_tab_bar.tab_selected.connect(_on_face_emotion_tab_selected)
+
+
+func _scroll_face_controls_into_view() -> void:
+	var scroll := get_node_or_null("UI/Panel/Margin/Scroll") as ScrollContainer
+	if scroll:
+		scroll.scroll_vertical = 0
+
+
+func _on_face_emotion_tab_selected(tab_index: int) -> void:
+	if tab_index < 0 or tab_index >= FACE_EMOTIONS.size():
+		return
+	_set_face_emotion(str(FACE_EMOTIONS[tab_index]))
+
+
+func _set_face_emotion(emotion: String) -> void:
+	if _rig == null or not _rig.has_method("set_mouth_emotion"):
+		return
+	_rig.set_mouth_emotion(emotion)
+	if _rig.has_method("set_mouth_visible"):
+		_rig.set_mouth_visible(true)
+	_sync_face_emotion_ui()
+	_sync_mouth_size_ui()
+	_sync_eye_handle_positions()
+	_mark_pose_dirty()
+	if _status_label:
+		_status_label.text = (
+			"Tuning mouth: %s — drag mouth · Mouth size slider · Save / Copy saves all 5"
+			% emotion
+		)
+
+
+func _sync_face_emotion_ui() -> void:
+	var current := "neutral"
+	if _rig != null and _rig.has_method("mouth_emotion"):
+		current = str(_rig.mouth_emotion())
+	if _face_emotion_tab_bar:
+		var idx := FACE_EMOTIONS.find(current)
+		if idx < 0:
+			idx = FACE_EMOTIONS.find("neutral")
+		if idx >= 0 and _face_emotion_tab_bar.current_tab != idx:
+			_face_emotion_tab_bar.current_tab = idx
+	if _face_emotion_label:
+		_face_emotion_label.text = "editing: %s" % current
+
+
+func _step_face_nose_family(delta: int) -> void:
+	_face_liked_nose_family = posmod(_face_liked_nose_family - 1 + delta, 16) + 1
+	if _rig != null and _rig.has_method("set_liked_nose_family"):
+		_rig.set_liked_nose_family(_face_liked_nose_family)
+	if _rig != null and _rig.has_method("apply_preview_skin"):
+		_rig.apply_preview_skin(Color(0.72, 0.52, 0.38, 1.0))
+	_sync_face_nose_label()
+	if _status_label:
+		var emo := _rig.mouth_emotion() if _rig and _rig.has_method("mouth_emotion") else "?"
+		_status_label.text = "Mouth: %s · nose family %d" % [emo, _face_liked_nose_family]
+
+
+func _sync_face_nose_label() -> void:
+	if _face_nose_label == null:
+		return
+	_face_nose_label.text = "nose %d of 16" % _face_liked_nose_family
+
+
+func _try_face_edit_keys(event: InputEvent) -> bool:
+	if not _wants_eyes_edit_startup():
+		return false
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return false
+	var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	if key == KEY_BRACKETLEFT:
+		_step_face_nose_family(-1)
+		return true
+	if key == KEY_BRACKETRIGHT:
+		_step_face_nose_family(1)
+		return true
+	## 1–5 pick emotions
+	var emo_keys := {
+		KEY_1: "angry",
+		KEY_2: "fear",
+		KEY_3: "neutral",
+		KEY_4: "sad",
+		KEY_5: "happy",
+	}
+	if emo_keys.has(key):
+		_set_face_emotion(str(emo_keys[key]))
+		return true
+	return false
 
 
 func _ensure_nose_picker() -> void:
@@ -2206,12 +2491,17 @@ func _hide_eyes_edit_extras() -> void:
 	if _eye_right_handle:
 		_eye_right_handle.visible = false
 		_eye_right_handle.set_draggable(false)
+	## Drag line art on the face — handles stay invisible but drive drags.
 	if _nose_handle:
 		_nose_handle.visible = false
 		_nose_handle.set_draggable(true)
+	if _mouth_handle:
+		_mouth_handle.visible = false
+		_mouth_handle.set_draggable(true)
 	if _brow_handle:
 		_brow_handle.visible = false
-		_brow_handle.set_draggable(true)
+		var brow_drag := not _wants_face_edit_startup()
+		_brow_handle.set_draggable(brow_drag)
 	if _rig.arm_controller:
 		_rig.arm_controller.visible = false
 		_rig.arm_controller.force_show_arms = false
@@ -2238,6 +2528,10 @@ func _sync_eye_handle_positions() -> void:
 		_eye_right_handle.global_position = _rig.eye_right_global()
 	if _active_drag_handle != _nose_handle and _nose_handle and _rig.has_method("nose_global"):
 		_nose_handle.global_position = _rig.nose_global()
+	if _active_drag_handle != _mouth_handle and _mouth_handle and _rig.has_method("mouth_global"):
+		_mouth_handle.global_position = _rig.mouth_global()
+	if _active_drag_handle != _brow_handle and _brow_handle and _rig.has_method("brow_global"):
+		_brow_handle.global_position = _rig.brow_global()
 
 
 func _begin_hair_edit_session() -> void:
@@ -3302,8 +3596,11 @@ func _mouse_hits_throw_spear(mouse_global: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	## Clicks on the side panel must reach the nose arrows. This runs before the buttons.
+	## Side-panel clicks are for TabBar / sliders — skip world drag (see _unhandled_input).
 	if _pointer_event_hits_ui(event):
+		return
+	if _try_face_edit_keys(event):
+		get_viewport().set_input_as_handled()
 		return
 	if _try_eyes_edit_nose_key(event):
 		get_viewport().set_input_as_handled()
@@ -3419,17 +3716,28 @@ func _pick_handle_at(global_pos: Vector2) -> LimbTunerHandle:
 	var best: LimbTunerHandle = null
 	var best_dist: float = INF
 	if _wants_eyes_edit_startup():
-		if _rig != null and _brow_handle != null and _rig.has_method("brow_contains_global") and _rig.brow_contains_global(global_pos):
-			return _brow_handle
+		if _rig != null and _mouth_handle != null and _rig.has_method("mouth_contains_global") and _rig.mouth_contains_global(global_pos):
+			return _mouth_handle
 		if _rig != null and _nose_handle != null and _rig.has_method("nose_contains_global") and _rig.nose_contains_global(global_pos):
 			return _nose_handle
-		for handle in [_nose_handle]:
-			if handle == null or not handle.draggable or not handle.visible:
+		if (
+			not _wants_face_edit_startup()
+			and _rig != null
+			and _brow_handle != null
+			and _rig.has_method("brow_contains_global")
+			and _rig.brow_contains_global(global_pos)
+		):
+			return _brow_handle
+		var pick_order: Array[LimbTunerHandle] = [_mouth_handle, _nose_handle]
+		if not _wants_face_edit_startup():
+			pick_order.append(_brow_handle)
+		for handle in pick_order:
+			if handle == null or not handle.draggable:
 				continue
-			var pick_radius: float = handle.handle_radius * absf(handle.global_scale.x) + 7.0
-			var dist: float = global_pos.distance_to(_handle_pick_center_global(handle))
-			if dist <= pick_radius and dist <= best_dist:
-				best_dist = dist
+			var pick_radius_m: float = handle.handle_radius * absf(handle.global_scale.x) + 10.0
+			var dist_m: float = global_pos.distance_to(_handle_pick_center_global(handle))
+			if dist_m <= pick_radius_m and dist_m <= best_dist:
+				best_dist = dist_m
 				best = handle
 		return best
 	var handle_order: Array[LimbTunerHandle] = [
@@ -3823,6 +4131,9 @@ func _move_active_handle(global_pos: Vector2) -> void:
 	elif _active_drag_handle == _nose_handle:
 		_nose_handle.global_position = global_pos
 		_on_nose_dragged(global_pos)
+	elif _active_drag_handle == _mouth_handle:
+		_mouth_handle.global_position = global_pos
+		_on_mouth_dragged(global_pos)
 	elif _active_drag_handle == _brow_handle:
 		_brow_handle.global_position = global_pos
 		_on_brow_dragged(global_pos)
@@ -3902,6 +4213,10 @@ func _apply_weapon_size_from_slider() -> void:
 		if _rig and _weapon_size_slider and _rig.has_method("set_nose_scale_mul"):
 			_rig.set_nose_scale_mul(float(_weapon_size_slider.value))
 			_mark_pose_dirty()
+		if _wants_eyes_edit_startup() and _status_label:
+			_status_label.text = "Nose size %.2f — Save Animation writes layout" % float(
+				_weapon_size_slider.value
+			)
 		return
 	if _wants_clothing_edit_startup():
 		if _rig and _weapon_size_slider:
@@ -4176,6 +4491,12 @@ func _spawn_handles() -> void:
 	_brow_handle.visible = false
 	parent.add_child(_brow_handle)
 
+	_mouth_handle = LimbTunerHandleScript.new()
+	_mouth_handle.name = "MouthHandle"
+	_mouth_handle.set_handle_color(Color(0.78, 0.35, 0.62, 1.0))
+	_mouth_handle.visible = false
+	parent.add_child(_mouth_handle)
+
 	for handle in [
 		_shoulder_handle,
 		_hand_handle,
@@ -4190,6 +4511,7 @@ func _spawn_handles() -> void:
 		_eye_left_handle,
 		_eye_right_handle,
 		_nose_handle,
+		_mouth_handle,
 		_brow_handle,
 	]:
 		_apply_uniform_handle_radius(handle)
@@ -4233,6 +4555,7 @@ func _refresh_all_handle_radii() -> void:
 		_eye_left_handle,
 		_eye_right_handle,
 		_nose_handle,
+		_mouth_handle,
 		_brow_handle,
 	]:
 		_apply_uniform_handle_radius(handle)
@@ -4268,7 +4591,11 @@ func _apply_handle_number_labels() -> void:
 	if _eye_right_handle:
 		_eye_right_handle.set_side_label("R")
 	if _nose_handle:
-		_nose_handle.set_side_label("N")
+		_nose_handle.set_side_label("")
+	if _mouth_handle:
+		_mouth_handle.set_side_label("")
+	if _brow_handle:
+		_brow_handle.set_side_label("B")
 
 
 func _sync_spear_windup_handles() -> void:
@@ -6407,6 +6734,19 @@ func _on_nose_dragged(global_pos: Vector2) -> void:
 	_nose_handle.global_position = global_pos
 	_rig.set_nose_from_global(global_pos)
 	_mark_pose_dirty()
+	if _status_label and _wants_eyes_edit_startup():
+		_status_label.text = "Nose moved — Save Animation writes layout"
+
+
+func _on_mouth_dragged(global_pos: Vector2) -> void:
+	if _rig == null or not _rig.has_method("set_mouth_from_global"):
+		return
+	if _mouth_handle:
+		_mouth_handle.global_position = global_pos
+	_rig.set_mouth_from_global(global_pos)
+	_mark_pose_dirty()
+	if _status_label:
+		_status_label.text = "Mouth moved — Save Animation to write layout"
 
 
 func _on_eye_left_dragged(global_pos: Vector2) -> void:
@@ -6725,6 +7065,7 @@ func _confirm_save_missing_pose_b(on_confirm: Callable) -> void:
 func _finish_save_animation() -> void:
 	if LimbPresetRegistry == null or _preset == null:
 		return
+	_commit_mouth_layout_before_persist()
 	_commit_all_poses_to_preset(true)
 	LimbPresetRegistry.mark_staged_dirty(_preset)
 	var save_result: Dictionary = LimbPresetRegistry.save_all_staged()
@@ -6820,11 +7161,26 @@ func _reload_all_from_disk() -> void:
 	_update_ui()
 	call_deferred("_apply_fixed_stage_view")
 	call_deferred("_ensure_handles_on_overlay")
+	if _wants_eyes_edit_startup():
+		call_deferred("_refresh_eyes_edit_after_layout_reload")
+
+
+func _refresh_eyes_edit_after_layout_reload() -> void:
+	if not _wants_eyes_edit_startup() or _rig == null:
+		return
+	_apply_eyes_edit_view()
+	_apply_mouth_in_eyes_edit_session()
+	if _wants_face_edit_startup():
+		_apply_face_edit_only_extras()
+	if _rig.has_method("set_mouth_visible"):
+		_rig.set_mouth_visible(true)
+	_sync_eye_handle_positions()
 
 
 func _on_copy_pressed() -> void:
 	if _preset == null:
 		return
+	_commit_mouth_layout_before_persist()
 	if _throw_spear_edit_active():
 		_commit_throw_spear_pose()
 	if _pose_dirty:
@@ -6843,7 +7199,7 @@ func _on_copy_pressed() -> void:
 	if _status_label:
 		if _wants_eyes_edit_startup():
 			_status_label.text = (
-				"Copied brow placement and size. Paste in chat and say: lock in this animation."
+				"Copied face layout (brow, nose, mouth, eyes). Paste in chat and say: lock in this animation."
 			)
 		elif _wants_clothing_edit_startup():
 			var which := "hide"

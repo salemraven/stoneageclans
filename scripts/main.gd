@@ -176,7 +176,10 @@ var _raid_decision_proof_start_food: bool = false
 var _raid_decision_proof_skip_reason: String = ""
 var _raid_capture_proof_steps: PackedStringArray = PackedStringArray()
 var _raid_capture_proof_started_at: float = -1.0
+var _raid_capture_proof_prize: String = ""
+var _raid_capture_proof_attacker: String = ""
 
+const RaidProofRules = preload("res://scripts/ai/raid_motive_picker.gd")
 const RESOURCE_SCENE = preload("res://scenes/GatherableResource.tscn")
 const _NAMING_UTILS_SCRIPT: Script = preload("res://scripts/naming_utils.gd")
 const CollectionProgressScript = preload("res://scripts/collection_progress.gd")
@@ -1083,6 +1086,11 @@ func _handle_war_horn() -> void:
 		return
 	var rally_radius: float = RTS_CONFIG["rally_radius"]
 	var player_pos: Vector2 = player.global_position
+	var leader_bravery: float = 0.5
+	if player.get("bravery") != null:
+		leader_bravery = float(player.get("bravery"))
+	var horn_line: float = float(RTS_CONFIG.get("horn_rally_bravery", 0.45))
+	var horn_pulls_ends: bool = leader_bravery >= horn_line
 	var rallied: int = 0
 	var skipped_range: int = 0
 	var skipped_already: int = 0
@@ -1104,15 +1112,26 @@ func _handle_war_horn() -> void:
 			skipped_range += 1
 			print("HORN: %s too far (%.0fpx > %.0fpx)" % [n.get("npc_name"), dist, rally_radius])
 			continue
-		var ct_horn: Variant = n.get("combat_target")
-		if ct_horn != null and is_instance_valid(ct_horn):
+		var st_horn: String = ""
+		var fsm_horn: Node = n.get("fsm") as Node
+		if fsm_horn and fsm_horn.has_method("get_current_state_name"):
+			st_horn = str(fsm_horn.get_current_state_name())
+		var agro_horn: float = float(n.get("agro_meter")) if n.get("agro_meter") != null else 0.0
+		var at_an_end: bool = st_horn == "flee_combat" or agro_horn >= 100.0
+		if at_an_end and not horn_pulls_ends:
 			continue
 		var dt_horn: Variant = n.get("defend_target")
-		if dt_horn != null and is_instance_valid(dt_horn):
+		if dt_horn != null and is_instance_valid(dt_horn) and not at_an_end:
 			continue
-		if n.get("follow_is_ordered") and n.get("herder") == player:
+		if n.get("follow_is_ordered") and n.get("herder") == player and not at_an_end:
 			skipped_already += 1
 			continue
+		if at_an_end:
+			n.set("agro_meter", 50.0)
+			if "agro_meter" in n:
+				n.agro_meter = 50.0
+			n.set("combat_target", null)
+			n.set("combat_target_id", -1)
 		if n.has_method("set_follow_mode_from_string"):
 			n.set_follow_mode_from_string("GUARD")
 		_set_ordered_follow(n, "war_horn")
@@ -7614,8 +7633,9 @@ func _spawn_hunt_watch_prey(claim: LandClaim, pos: Vector2, kind: String, index:
 func _setup_ai_combat_observe() -> void:
 	const CLAN_COUNT := 2
 	var ring_px: float = 1100.0
+	# Two camps opposite each other. 2000 keeps both inside the 2400 wake around the hidden player.
 	if DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")):
-		ring_px = 550.0
+		ring_px = 2000.0
 	var extra_fighters: int = 4
 	if DebugConfig and (bool(DebugConfig.get("enable_ai_raid_probe")) or bool(DebugConfig.get("enable_raid_decision_proof")) or bool(DebugConfig.get("enable_raid_capture_proof"))):
 		extra_fighters = 7
@@ -7759,9 +7779,14 @@ func _start_raid_capture_proof() -> void:
 		return
 	set_meta("raid_capture_proof_armed", true)
 	_raid_capture_proof_steps = PackedStringArray()
+	_raid_capture_proof_prize = ""
+	_raid_capture_proof_attacker = ""
 	_raid_capture_proof_started_at = Time.get_ticks_msec() / 1000.0
 	if brain.has_method("is_raiding") and brain.is_raiding() and brain.has_method("_cancel_raid"):
 		brain._cancel_raid("capture_proof_reset")
+	attacker.set_meta("raid_proof_count_bodies", true)
+	if brain.has_method("recount_fighters_for_proof"):
+		brain.recount_fighters_for_proof()
 	await get_tree().process_frame
 	brain._start_raid(defender, "theft", "take_women")
 	call_deferred("_arm_raid_capture_proof_durable", attacker)
@@ -7807,22 +7832,36 @@ func _tick_raid_capture_proof(delta: float) -> void:
 		get_tree().quit(1)
 
 
+func _raid_proof_field(line: String, key: String, next_key: String) -> String:
+	var tag := key + "="
+	var at := line.find(tag)
+	if at < 0:
+		return ""
+	var start := at + tag.length()
+	var end := line.find(" " + next_key + "=", start)
+	if end < 0:
+		return line.substr(start).strip_edges()
+	return line.substr(start, end - start).strip_edges()
+
+
 func register_raid_capture_proof_line(line: String) -> void:
 	if not DebugConfig or not bool(DebugConfig.get("enable_raid_capture_proof")):
 		return
 	if not bool(get_meta("raid_capture_proof_armed", false)):
 		return
 	if "RAID_START" in line and "why=theft" in line and "goal=take_women" in line:
+		_raid_capture_proof_attacker = _raid_proof_field(line, "clan", "why")
 		_note_capture_step("start_theft")
 	elif line.begins_with("RAID_GOAL clan="):
 		_note_capture_step("raid_goal")
 	elif line.begins_with("RAID_BUILDING_DOWN"):
 		_note_capture_step("building_down")
 	elif line.begins_with("RAID_CAPTURE victim="):
+		_raid_capture_proof_prize = _raid_proof_field(line, "prize", "type")
 		_note_capture_step("raid_capture")
 	elif "RAID_WRONG" in line and "kind=stole" in line:
 		_note_capture_step("raid_wrong_stole")
-	elif " joined clan " in line and "entered herder" in line:
+	elif RaidProofRules.capture_join_is_prize(line, _raid_capture_proof_prize, _raid_capture_proof_attacker):
 		_note_capture_step("npc_joined")
 	elif line.begins_with("RAID_PRIZE") and "state=joined" in line:
 		_note_capture_step("prize_joined")

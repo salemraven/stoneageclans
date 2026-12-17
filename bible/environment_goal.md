@@ -86,6 +86,8 @@ Stone Age Clans should feel like a **harsh, alive wilderness** on a **single hug
 
 ## 2. Hand-authored island map
 
+**Superseded (2026-12-13):** the island is **generated**, not hand-drawn. See [director_locks_2026_10.md](director_locks_2026_10.md) §20. The layout rules below still describe the island until a later lock replaces them.
+
 **Decision:** The island is **designed, not procedurally generated**.
 
 | Approach | Use |
@@ -841,6 +843,8 @@ Prefer **(1)** for v1 unless inventory UI needs distinct icons for every variant
 ---
 
 ## 8. Central glacier — passable corridor
+
+**Superseded (2026-12-13):** no authored pass. Cold and no food are the blocker. See [director_locks_2026_10.md](director_locks_2026_10.md) §20.
 
 **Design intent:** The **glacier / alpine center** is not a wall — it is **cold, rocky ground** (snow/ice texture on the art map). Dangerous **pass corridors** let clans cut through toward another coast without walking the long way around the island rim.
 

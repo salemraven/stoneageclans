@@ -53,6 +53,8 @@ func enter() -> void:
 	npc.set("agro_meter", 0.0)
 	if "agro_meter" in npc:
 		npc.agro_meter = 0.0
+	if npc.has_meta("meter_contact"):
+		npc.remove_meta("meter_contact")
 	if LagProfiler and LagProfiler.is_enabled():
 		LagProfiler.record_gameplay("agro_clears")
 	if npc.steering_agent and npc.steering_agent.has_method("set_speed_multiplier"):

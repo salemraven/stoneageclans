@@ -32,9 +32,9 @@ ClanBrain (WHEN to raid)          RaidState (HOW to raid)
         └─ _update_raid() (state machine)
 ```
 
-- **ClanBrain** decides *when* to raid (`RaidMotivePicker.pick` after hard stops) and maintains raid intent.
-- **RaidState** (NPC FSM) decides *how* to raid moment-to-moment (move, engage, retreat).
-- NPCs **pull** raid participation: they read `should_npc_raid(npc)` and `get_raid_intent()` and self-assign.
+- **ClanBrain** decides *when* to raid (`RaidMotivePicker.pick` after hard stops), forms the party, and maintains raid intent.
+- **RaidState** walks the leader. Each tick it reads the brain. It does not keep a second march.
+- A man is on the raid only if the brain picked him. `should_npc_raid` is not a second door.
 
 ---
 
@@ -87,7 +87,7 @@ The motive picks the goal. The party does not switch goals at the camp. If the g
 
 | Motive | Goal | Done when |
 |--------|------|-----------|
-| `food` | Take food | After the leader has entered the target claim once: store empty, or every living raider **in range** has no bag room (not one bag, not before arrival). |
+| `food` | Take food | After the leader has entered the target claim once: store empty, or every living raider **in range** has no room left in his inventory (not one man, not before arrival). The gather deposit line does not stop him. |
 | `theft` of a woman | Take women | Snapshot **one woman** from the chosen Living Hut (or one loose woman if no hut). Herd only listed prizes via `try_begin_raid_capture` (HerdManager cap, `_start_herd`, `follow_is_ordered`). Done when every listed prize is `joined` or `lost` and at least one `joined`. |
 | `theft` of an animal | Take animals | Snapshot **all** sheep/goats in the chosen Animal pen. Same capture/join rules as women. Code today still uses Farm or Dairy until the pen exists. |
 | `blood` | Weaken | Two of their fighters are dead, then leave on purpose. No loot. |
@@ -104,7 +104,7 @@ A woman in a building is not raidable. Sheep and goats in an Animal pen are not 
 
 One hit is not enough. A damaged building still holds them. They destroy only the building that holds the prize they came for. An empty hut or empty pen is not a target. People and animals already loose on the claim need no building. If the building never falls, they do not pick another building. If the raid breaks before the building falls, the prize stays inside and the goal fails.
 
-Raid leaders with `raid_joined` do **not** enter `herd_wildnpc` when herding a capture (`RAID_LEADER_GUARD`).
+A man with `raid_joined` does not enter the herding state, even when he already has someone in hand. Leaving that state does not drop a taken prize. If she was taken and she is no longer following, she is lost and the raid goes home. Once every prize still pending is already following, the walk home starts. The hut stays the job while one of them is still inside it. The raid does not end on the leader stepping inside alone while she is still following. It ends when she has joined, or the follow breaks, or the stall. He does not go looking for the next man. A man in a party does not pick up a wild woman, sheep, or goat on the road. The woman from the land claim is still taken. The march has three beats. Outside the land claim they stop at spear range, throw, step halfway to the edge, throw again, then cross. Inside, they answer a man who is attacking them, and when nobody is attacking they take the goal. The walk home is looser, and slower only when they are carrying someone or the food they came for. A spear that lands names the thrower, on the road and on the walk home, unless he is already on a living man. Who turns is named once, when the spear lands. The leader is not in a formation slot. The men who turn with him are the center of the arc behind him, not the ends. A follower's answer is the slots on either side of his, and it does not stop the leader. The rest keep Follow. They throw from the march if the thrower is inside spear range. They do not leave that state to close, and they do not run back to the land claim. A spear that is already outside spear range when it lands does not start a chase. An aim that has started is not cleared on the first frame past spear range. A road answer does not spend the one interrupt at the doorway. If the hut was the target, it comes back when the answer ends. When he runs, dies, or the aim is over and he is outside spear range, they keep the march or the walk. Her old clan name comes off when she is taken, before anything can read it back, and that clan dying does not take the follow off her. A man on the raid does not leave it to bring a wild woman back, and he does not start a building. A man on the defending land claim drops a fighter who has left that circle and goes back to the edge. A man leading someone home does the same. The fighter is remembered while someone is in hand, because that count is already zero on the step she joins. He drops that man when he is outside the land claim, including after she has joined, and he keeps her. A different man inside the circle can still be fought. He does not pick a new man outside the circle. The camp alert does not step down while an enemy fighter's spear can still reach the land claim.
 
 ### Log contract (playtest + console)
 
@@ -113,8 +113,9 @@ One line per fact (mirrored on `PlaytestInstrumentor` where noted): `RAID_SKIP`,
 ### Proof gates
 
 - `tools/raid_motive_verify.gd` → `RAID_MOTIVE_OK` (start rules, prize states, food goal, no direct herd in loose capture path).
+- `tools/test_raid_party.gd` → the march, the form walk, a full inventory, and the walk home. No world.
 - Headless `--raid-decision-proof` with `--ai-combat-observe` → `RAID_DECISION_PROOF_OK` with `RAID_START why=food` or a real `RAID_SKIP` (not `hungry` / score / `eager_raid`; `no_prize` allowed).
-- Headless `--raid-capture-proof` with `--ai-combat-observe` → forced theft `take_women`; must log in order: `RAID_START why=theft goal=take_women`, `RAID_GOAL` (Living Hut), `RAID_BUILDING_DOWN`, `RAID_CAPTURE`, `RAID_WRONG kind=stole`, `NPC … joined clan … (entered herder's land claim)`, `RAID_PRIZE state=joined`, `RAID_GOAL_DONE`, then `RAID_CAPTURE_PROOF_OK`. Raid leader must not sit in `herd_wildnpc` during the march.
+- Headless `--raid-capture-proof` with `--ai-combat-observe` → forced theft `take_women`; must log in order: `RAID_START why=theft goal=take_women`, `RAID_GOAL` (Living Hut), `RAID_BUILDING_DOWN`, `RAID_CAPTURE`, `RAID_WRONG kind=stole`, the captured prize `joined clan` of the raider `(entered herder's land claim)`, `RAID_PRIZE state=joined`, `RAID_GOAL_DONE`, then `RAID_CAPTURE_PROOF_OK`. A different herd joining the defender does not count. Raid leader must not sit in `herd_wildnpc` during the march.
 
 ### Temper (traits later)
 
@@ -193,8 +194,8 @@ Stored on ClanBrain and duplicated to `land_claim.set_meta("raid_intent")`:
 | State | Advance | Cancel / fail |
 |-------|---------|----------------|
 | **RECRUITING** | Party leaves claim (`raid_form_left`) → **ACTIVE** | Form-up timeout / no leader → cancel |
-| **ACTIVE** | Goal complete or goal failed → **RETREATING** (`goal_done`, `goal_failed`, morale call-off) | Too few raiders → cancel; invalid target → complete |
-| **RETREATING** | ~30s in retreat phase → `_complete_raid` | — |
+| **ACTIVE** | Goal complete, goal failed, or every pending prize is already following → **RETREATING** (`goal_done`, `goal_failed`, `prize_in_hand`, morale call-off) | Too few raiders → cancel; invalid target → complete |
+| **RETREATING** | She has joined, or the follow broke, and the leader is inside his land claim → `_complete_raid`. Standing inside the circle at the start of the walk does not end it. If he never arrives, `raid_home_stall_sec` (120) ends it. Follow stays until then. | — |
 
 While **ACTIVE**, capture goals tick building choice, `RAID_BUILDING_DOWN`, `try_begin_raid_capture`, prize states, and food loot. Retreat does **not** mean “camp wiped”; it means the goal finished or failed.
 
@@ -204,8 +205,8 @@ While **ACTIVE**, capture goals tick building choice, `RAID_BUILDING_DOWN`, `try
 
 | Phase | Behavior |
 |-------|----------|
-| **ASSEMBLING** | Rally inside own claim until the party marches out. |
-| **MOVING** | Toward enemy claim; enter **ENGAGING** in target radius. |
+| **ASSEMBLING** | The brain is still recruiting. If the leader is outside his land claim he walks to it. He holds still only once he is inside. A man who cannot get closer for 18 seconds is dropped. |
+| **MOVING** | The brain is active and the leader is outside the enemy claim. He walks there. Followers switch to Attack at that same radius. |
 | **ENGAGING** | Defenders in interrupt radius → fight. For `take_women` / `take_animals`, attack `building_target` when set. Food raiders loot store in range. |
 | **RETREATING** | Home; exit raid FSM inside own claim. |
 
@@ -219,9 +220,9 @@ While **ACTIVE**, capture goals tick building choice, `RAID_BUILDING_DOWN`, `try
 |------|--------|
 | caveman or clansman | Required |
 | Not `follow_is_ordered` | Block (following takes priority) |
-| Not defending | Block (defenders stay home) |
+| Not defending | Block (defenders stay home). The men left off the party walk the edge of their own land claim until the raid ends. A guard shift does not send them off. One step off the edge does not drop the post. They fight only an enemy fighter who steps into that land claim, then they go back to the edge. A man outside it does not stay as a target, and a posted man does not start a building. |
 | `clan_brain.is_raiding()` | Required |
-| `clan_brain.should_npc_raid(npc)` | Under quota, not in assigned_defenders |
+| `clan_brain.should_npc_raid(npc)` | He is the leader or a follower the brain already picked. A man who was not picked does not join. |
 
 ---
 
@@ -233,7 +234,8 @@ While **ACTIVE**, capture goals tick building choice, `RAID_BUILDING_DOWN`, `try
 | MAX_RAID_PARTY_SIZE | 8 | Max raiders in party |
 | MIN_DEFENDERS_DURING_RAID | 0.3 | Keep 30% defending (informational) |
 | RAID_COOLDOWN | 60.0 | Seconds after **raid ends** before a new march |
-| Assembly / retreat | ~30s | Form-up and retreat-phase timeouts (see `_update_raid`) |
+| Form drop | 18s | A man who cannot get closer to the land claim is dropped |
+| `raid_home_stall_sec` | 120 | Retreat ends at the land claim, or at this stall if the leader never arrives |
 
 Motive thresholds (hunger days, restless quiet, weaken kill count, etc.) live in **`raid_motive_picker.gd`** (`DEFAULT_TUNE`) and `ClanBrain._raid_tune()`.
 

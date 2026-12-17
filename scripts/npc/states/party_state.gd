@@ -1,6 +1,7 @@
 extends "res://scripts/npc/states/base_state.gd"
 
 const PlayerPartyHunt = preload("res://scripts/systems/player_party_hunt.gd")
+const RaidRoadAnswerScript = preload("res://scripts/ai/raid_road_answer.gd")
 const WeaponUse = preload("res://scripts/combat/weapon_use.gd")
 const MoraleBar = preload("res://scripts/combat/morale_bar.gd")
 
@@ -36,13 +37,15 @@ func _rejoin_hunt_close() -> bool:
 		return false
 	if not WeaponUse.will_step_in(npc, prey):
 		return false
+	npc.set("agro_meter", 100.0)
+	if "agro_meter" in npc:
+		npc.agro_meter = 100.0
 	if MoraleBar.should_flight(npc, prey):
 		return false
 	if npc.has_method("assign_combat_target_node"):
 		npc.assign_combat_target_node(prey as Node2D)
 	else:
 		npc.set("combat_target", prey)
-	npc.set("agro_meter", 100.0)
 	if not bool(npc.get_meta("hunt_rejoin_logged", false)):
 		npc.set_meta("hunt_rejoin_logged", true)
 		print("HUNT_DATA %s" % JSON.stringify({
@@ -141,14 +144,28 @@ func update(delta: float) -> void:
 	var mode: String = ctx.get("mode", "FOLLOW") as String
 
 	var agro: float = npc.get("agro_meter") as float if npc.get("agro_meter") != null else 0.0
-	var agro_break_threshold: float = 70.0
-	if mode == "ATTACK" or mode == "ARC":
-		agro_break_threshold = 100.0
-	elif mode == "AMBUSH":
-		agro_break_threshold = 95.0
-	elif mode == "FOLLOW" or mode == "STALK" or mode == "HIDE":
-		agro_break_threshold = 40.0
-	var formation_active: bool = (agro < agro_break_threshold)
+	if mode == "ATTACK" or mode == "ARC" or mode == "GUARD":
+		if agro < MoraleBar.ORDER_LEAN:
+			agro = minf(MoraleBar.ORDER_LEAN, agro + 8.0 * delta)
+			npc.set("agro_meter", agro)
+			if "agro_meter" in npc:
+				npc.agro_meter = agro
+	var foe: Node = npc.get("combat_target") as Node if npc.get("combat_target") is Node else null
+	var running: bool = foe != null and is_instance_valid(foe) and MoraleBar.should_flight(npc, foe)
+	var charging: bool = MoraleBar.meter_is_full(npc) and foe != null and is_instance_valid(foe)
+	if charging and not bool(npc.get_meta("charge_pushed", false)):
+		npc.set_meta("charge_pushed", true)
+		MoraleBar.push_same_order(npc)
+	elif not charging and npc.has_meta("charge_pushed"):
+		npc.remove_meta("charge_pushed")
+	var formation_active: bool = not running and not charging
+	# A spear on the march does not take him out of his slot.
+	if bool(npc.get_meta("raid_road_answer", false)):
+		formation_active = true
+	var party_state_name: String = str(fsm.get_current_state_name()) if fsm and fsm.has_method("get_current_state_name") else ""
+	if running and fsm and fsm.has_method("change_state") and party_state_name != "flee_combat":
+		fsm.change_state("flee_combat")
+		return
 
 	var distance_min: float
 	var distance_max: float
@@ -306,6 +323,8 @@ func update(delta: float) -> void:
 				var steer_target: Vector2 = my_slot.get("steer_target", slot_pos) as Vector2
 				var leader_stopped_slot: bool = my_slot.get("player_stopped", true) as bool
 				if leader_stopped_slot and current_target != Vector2.ZERO:
+					if npc.has_meta("formation_ease"):
+						npc.remove_meta("formation_ease")
 					var dist_to_target: float = npc.global_position.distance_to(slot_pos)
 					if dist_to_target < 25.0:
 						target = current_target
@@ -316,7 +335,20 @@ func update(delta: float) -> void:
 						slot_for_speed = slot_pos
 						use_formation_speed = true
 				else:
-					target = steer_target
+					var march_face: Vector2 = my_slot.get("facing", Vector2.DOWN) as Vector2
+					if march_face.length_squared() < 0.01:
+						march_face = Vector2.DOWN
+					else:
+						march_face = march_face.normalized()
+					var to_steer: Vector2 = steer_target - npc.global_position
+					if march_face.dot(to_steer) < 0.0:
+						var lateral: Vector2 = to_steer - march_face * march_face.dot(to_steer)
+						target = npc.global_position + march_face * 36.0 + lateral.limit_length(20.0)
+						npc.set_meta("formation_ease", true)
+					else:
+						if npc.has_meta("formation_ease"):
+							npc.remove_meta("formation_ease")
+						target = steer_target
 					slot_for_speed = slot_pos
 					use_formation_speed = true
 			else:
@@ -383,6 +415,7 @@ func update(delta: float) -> void:
 						"speed_mult": sm,
 					})
 			pi2.party_formation_tick(lname, followers_data)
+	RaidRoadAnswerScript.tick(npc)
 
 func _check_clan_joining() -> void:
 	if not npc.can_join_clan():
@@ -416,6 +449,9 @@ func can_enter() -> bool:
 		return false
 	var npc_type_str: String = npc.get("npc_type") if npc else ""
 	if npc_type_str != "caveman" and npc_type_str != "clansman":
+		return false
+	var raid_claim: Node = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+	if raid_claim != null and raid_claim.has_meta("raid_party_leader") and raid_claim.get_meta("raid_party_leader") == npc:
 		return false
 	var herder_valid: bool = npc.herder != null and is_instance_valid(npc.herder)
 	if PlayerPartyHunt.token_is_live(npc):
@@ -534,6 +570,8 @@ func _apply_formation_speed(npc_node: Node, mode_str: String, backing: bool, dis
 	var mult: float
 	if backing:
 		mult = 0.15
+	elif bool(npc_node.get_meta("formation_ease", false)):
+		mult = 0.4
 	elif dist_to_slot > rts["slot_settled_dist"]:
 		mult = rts["catchup_speed_mult"]
 	elif leader_moving:

@@ -305,6 +305,10 @@ func can_enter() -> bool:
 			}, UnifiedLogger.Level.DEBUG)
 			return false  # Being herded - cannot wander, must follow leader
 	
+	# A man posted on his land claim for the raid walks the edge. The open does not take him.
+	if bool(npc.get_meta("raid_home_posted", false)):
+		return false
+	
 	# CRITICAL: NPCs with ordered follow CANNOT wander - they must follow the player
 	if _is_following():
 		UnifiedLogger.log_npc("Can enter check: %s cannot enter wander (follow_is_ordered)" % npc_name, {

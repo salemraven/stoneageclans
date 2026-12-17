@@ -35,30 +35,49 @@ static func apply_world_anchor_deadzone_ew(leader: Node2D) -> Vector2:
 	return anchor
 
 
-static func get_leader_facing(leader: Node2D) -> Vector2:
-	if not leader or not is_instance_valid(leader):
-		return Vector2(0, 1)
+static func _raw_march_facing(leader: Node2D) -> Vector2:
 	var fv: Vector2 = leader.get_meta("formation_velocity", Vector2.ZERO) as Vector2
-	if fv.length_squared() >= 1.0:
+	if fv.length() >= 20.0:
 		return fv.normalized()
+	var held: Vector2 = leader.get_meta("formation_facing_smooth", Vector2.ZERO) as Vector2
+	if held.length_squared() > 0.01:
+		return held.normalized()
 	var lf = leader.get("last_facing")
 	if lf is Vector2 and (lf as Vector2).length_squared() > 0.01:
 		return (lf as Vector2).normalized()
-	var sa = leader.get("steering_agent")
-	if sa:
-		var lp: Vector2 = leader.global_position
-		var tp: Vector2 = sa.target_position
-		var to_t: Vector2 = tp - lp
-		if to_t.length_squared() > 100.0:
-			return to_t.normalized()
 	return Vector2(0, 1)
+
+
+static func get_leader_facing(leader: Node2D) -> Vector2:
+	if not leader or not is_instance_valid(leader):
+		return Vector2(0, 1)
+	var raw: Vector2 = _raw_march_facing(leader)
+	var now: int = Time.get_ticks_msec()
+	var last: int = int(leader.get_meta("formation_facing_ms", -1))
+	var smooth: Vector2 = leader.get_meta("formation_facing_smooth", raw) as Vector2
+	if smooth.length_squared() < 0.01:
+		smooth = raw
+	if now != last:
+		leader.set_meta("formation_facing_ms", now)
+		smooth = smooth.lerp(raw, 0.16)
+		if smooth.length_squared() > 0.01:
+			smooth = smooth.normalized()
+		leader.set_meta("formation_facing_smooth", smooth)
+	return smooth
 
 
 static func is_leader_stopped(leader: Node2D) -> bool:
 	if not leader or not is_instance_valid(leader):
 		return true
-	var fv: Vector2 = leader.get_meta("formation_velocity", Vector2.ZERO) as Vector2
-	return fv.length() < 1.0
+	var spd: float = (leader.get_meta("formation_velocity", Vector2.ZERO) as Vector2).length()
+	var now: int = Time.get_ticks_msec()
+	var last: int = int(leader.get_meta("formation_spd_ms", -1))
+	var sm: float = float(leader.get_meta("formation_spd_smooth", spd))
+	if now != last:
+		leader.set_meta("formation_spd_ms", now)
+		sm = lerpf(sm, spd, 0.18)
+		leader.set_meta("formation_spd_smooth", sm)
+	return sm < 12.0
 
 
 ## follower_nodes: ordered list (same order as player follower cache for player parties).
@@ -197,8 +216,22 @@ static func publish_slots_for_npc_leader(leader: Node2D, current_follower: Node2
 	var facing: Vector2 = get_leader_facing(leader)
 	var stopped: bool = is_leader_stopped(leader)
 	var slots: Dictionary = compute_formation_slots(leader.global_position, facing, stopped, followers)
+	var dist_mult: float = float(leader.get_meta("raid_return_dist_mult", 1.0))
+	if dist_mult > 1.01:
+		for fid in slots.keys():
+			var row: Variant = slots[fid]
+			if not (row is Dictionary):
+				continue
+			var slot_pos: Vector2 = (row as Dictionary).get("slot_pos", leader.global_position)
+			var from_leader: Vector2 = slot_pos - leader.global_position
+			(row as Dictionary)["slot_pos"] = leader.global_position + from_leader * dist_mult
+			(row as Dictionary)["steer_target"] = (row as Dictionary)["slot_pos"]
+			slots[fid] = row
 	leader.set_meta("formation_slots", slots)
 	update_leader_formation_speed_mult(leader, followers)
+	var pace: float = float(leader.get_meta("raid_return_speed_mult", 1.0))
+	if pace < 0.99:
+		leader.set_meta("formation_speed_mult", float(leader.get_meta("formation_speed_mult", 1.0)) * pace)
 
 
 static func update_leader_formation_speed_mult(leader: Node2D, ordered_followers: Array) -> void:

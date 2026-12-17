@@ -673,14 +673,14 @@ func _on_hit_frame() -> void:
 		return
 	
 	if not is_instance_valid(current_target):
-		_combat_e("COMBAT: Hit frame - target invalid")
+		_combat_d("COMBAT: Hit frame cancelled - target already gone")
 		if DebugConfig and DebugConfig.enable_session_instrumentation:
 			var nn0: String = npc.get("npc_name") if npc and npc.get("npc_name") != null else "?"
 			UnifiedLogger.log_session("COMBAT_HIT_ABORT", {
 				"npc": nn0,
 				"reason": "target_invalid_at_hit_frame"
 			}, UnifiedLogger.Level.INFO)
-		_transition_windup_to_whiff_recovery()
+		_cancel_attack()
 		return
 	
 	if not npc or not is_instance_valid(npc):

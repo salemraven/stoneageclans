@@ -6,20 +6,24 @@
 script = ExtResource("1")
 body_neck_socket_px = Vector2(179.21, 66.09)
 hair_attach_local_px = Vector2(-36.607056, -487.67432)
-clothing_offset_px = Vector2(61.2, 39.17)
-clothing_scale_mul = 1.35
-clothing2_offset_px = Vector2(-14.29, -36.46)
-clothing2_scale_mul = 1.2
-clothing3_offset_px = Vector2(-7.34, -46.51)
-clothing3_scale_mul = 1.1
-clothing4_offset_px = Vector2(-9.79, -34.27)
-clothing4_scale_mul = 1.2
-eye_left_local_px = Vector2(5.12, -179.43)
-eye_right_local_px = Vector2(98.14, -184.33)
-eye_scale_mul = 1.0
-nose_texture_path = "res://assets/characters/Noses/nose2.png"
-nose_local_px = Vector2(19.81, -147.61)
-nose_scale_mul = 0.9
-brow_texture_path = "res://assets/characters/Brow/brow4.png"
-brow_local_px = Vector2(17.13, -173.5)
-brow_scale_mul = 0.9
+nose_local_px = Vector2(63.87, -150.06)
+nose_scale_mul = 0.35
+brow_texture_path = "res://assets/characters/Brow/brow3.png"
+mouth_emotion = "happy"
+mouth_local_px = Vector2(54.08, -81.52)
+mouth_scale_mul = 0.475
+mouth_visible = true
+mouth_local_by_emotion = {
+"angry": Vector2(54.08, -79.07),
+"fear": Vector2(58.97, -74.17),
+"happy": Vector2(54.08, -81.52),
+"neutral": Vector2(58.97, -74.17),
+"sad": Vector2(61.42, -79.07)
+}
+mouth_scale_by_emotion = {
+"angry": 0.525,
+"fear": 0.4,
+"happy": 0.475,
+"neutral": 0.475,
+"sad": 0.45
+}

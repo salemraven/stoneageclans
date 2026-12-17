@@ -118,6 +118,12 @@ static func clone_layout(src: CharacterCardLayerLayout) -> CharacterCardLayerLay
 	copy.brow_texture_path = src.brow_texture_path
 	copy.brow_local_px = src.brow_local_px
 	copy.brow_scale_mul = src.brow_scale_mul
+	copy.mouth_emotion = src.mouth_emotion
+	copy.mouth_local_px = src.mouth_local_px
+	copy.mouth_scale_mul = src.mouth_scale_mul
+	copy.mouth_visible = src.mouth_visible
+	copy.mouth_local_by_emotion = src.mouth_local_by_emotion.duplicate(true)
+	copy.mouth_scale_by_emotion = src.mouth_scale_by_emotion.duplicate(true)
 	return copy
 
 

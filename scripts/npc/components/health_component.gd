@@ -7,6 +7,8 @@ const FightOverScript = preload("res://scripts/systems/fight_over.gd")
 const CorpseHarvestScript = preload("res://scripts/systems/corpse_harvest.gd")
 const MoraleBarScript = preload("res://scripts/combat/morale_bar.gd")
 const WoundRecordScript = preload("res://scripts/combat/wound_record.gd")
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
+const RaidRoadAnswerScript = preload("res://scripts/ai/raid_road_answer.gd")
 
 # Health Component - tracks HP, handles death, sets corpse sprite
 
@@ -29,12 +31,15 @@ func initialize(npc_ref: Node) -> void:
 func take_damage(amount: int, attacker: Node = null, weapon_type: ResourceData.ResourceType = ResourceData.ResourceType.NONE) -> void:
 	if is_dead:
 		return
-	if npc and npc.has_meta("raid_capture_proof_durable") and bool(npc.get_meta("raid_capture_proof_durable")):
+	var npc_type_str: String = str(npc.get("npc_type")) if npc and npc.get("npc_type") != null else ""
+	var durable: bool = npc != null and npc.has_meta("raid_capture_proof_durable") and bool(npc.get_meta("raid_capture_proof_durable"))
+	var fighter: bool = npc_type_str == "caveman" or npc_type_str == "clansman"
+	# The prize is marked the same way. She does not pick up a target, and she does not lose health.
+	if durable and not fighter:
 		return
 	if npc and npc.is_in_group("player") and DebugConfig and DebugConfig.npcs_ignore_player:
 		return
 	
-	var npc_type_str: String = str(npc.get("npc_type")) if npc and npc.get("npc_type") != null else ""
 	var passive_prey: bool = NPCConfig != null and NPCConfig.is_passive_hunt_prey(npc_type_str)
 	
 	# Track last attacker and weapon
@@ -56,6 +61,23 @@ func take_damage(amount: int, attacker: Node = null, weapon_type: ResourceData.R
 					should_target_attacker = false
 				if should_target_attacker and WoundRecordScript.is_person(attacker):
 					npc.set_meta("volley_attacker", attacker)
+				if should_target_attacker and npc.has_meta("raid_home_posted") and bool(npc.get_meta("raid_home_posted")) and attacker is Node2D:
+					var posted_inside: bool = npc.has_method("_village_body_in_own_claim") and bool(npc.call("_village_body_in_own_claim", attacker))
+					if not RaidRules.posted_may_fight(true, posted_inside):
+						should_target_attacker = false
+				if should_target_attacker and _herder_blocks_outside(attacker):
+					should_target_attacker = false
+				var on_raid_hit: bool = npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined"))
+				if should_target_attacker and on_raid_hit:
+					var already_on_a_man: bool = _already_on_living_man(attacker)
+					if not RaidRules.raid_may_answer_hit(true, already_on_a_man):
+						should_target_attacker = false
+				if should_target_attacker and on_raid_hit:
+					RaidRoadAnswerScript.begin(npc, attacker)
+					should_target_attacker = false
+				elif should_target_attacker and int(npc.get("herded_count") if npc.get("herded_count") != null else 0) > 0 and attacker is Node:
+					npc.set_meta("herd_fight_man", (attacker as Node).get_instance_id())
+					npc.set_meta("herd_no_outside", true)
 				if should_target_attacker:
 					var tid: int = EntityRegistry.get_id(attacker) if EntityRegistry else -1
 					npc.set("combat_target_id", tid)
@@ -64,6 +86,10 @@ func take_damage(amount: int, attacker: Node = null, weapon_type: ResourceData.R
 						npc.combat_target_id = tid
 					if "combat_target" in npc:
 						npc.combat_target = attacker
+	
+	# The proof still keeps a fighter alive. The thrower is already named.
+	if durable:
+		return
 	
 	current_hp = max(0, current_hp - amount)
 	health_changed.emit(current_hp, max_hp)
@@ -96,6 +122,31 @@ func take_damage(amount: int, attacker: Node = null, weapon_type: ResourceData.R
 		npc.deer_fright_meter = maxf(npc.deer_fright_meter, flee_at)
 		if npc.fsm.has_method("change_state"):
 			npc.fsm.change_state("flee_prey", true)
+
+func _herder_blocks_outside(attacker: Node) -> bool:
+	if npc == null or attacker == null or not (attacker is Node2D):
+		return false
+	var holding: int = int(npc.get("herded_count") if npc.get("herded_count") != null else 0)
+	var remembered: bool = holding > 0 or (npc.has_meta("herd_no_outside") and bool(npc.get_meta("herd_no_outside")))
+	if not remembered:
+		return false
+	if not npc.has_method("_village_body_in_own_claim"):
+		return false
+	var inside: bool = bool(npc.call("_village_body_in_own_claim", attacker))
+	return RaidRules.herder_drops_remembered(true, inside)
+
+
+func _already_on_living_man(attacker: Node) -> bool:
+	var current: Variant = npc.get("combat_target") if npc else null
+	if not (current is Node) or not is_instance_valid(current) or current == attacker:
+		return false
+	if (current as Node).has_method("is_dead") and bool((current as Node).call("is_dead")):
+		return false
+	if (current as Node).is_in_group("player"):
+		return true
+	var kind: String = str((current as Node).get("npc_type")) if (current as Node).get("npc_type") != null else ""
+	return kind == "caveman" or kind == "clansman" or kind == "woman"
+
 
 func heal(amount: int) -> void:
 	if is_dead:
@@ -656,6 +707,9 @@ func _make_clan_members_wild(clan_name: String) -> void:
 		
 		# Only make women, sheep, and goats wild (herdable NPCs)
 		if other_clan == clan_name and (other_type == "woman" or other_type == "sheep" or other_type == "goat"):
+			var taken: bool = other_npc.has_meta("raid_capture_taken") and bool(other_npc.get_meta("raid_capture_taken"))
+			if RaidRules.prize_kept_when_clan_dies(taken):
+				continue
 			# Clear clan name (make wild)
 			other_npc.set("clan_name", "")
 			# Clear herd relationships

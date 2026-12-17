@@ -29,6 +29,19 @@ func get_npc() -> Node:
 	return _npc
 
 
+func _herder_in_party(herder: Node) -> bool:
+	if herder == null:
+		return false
+	var follow_ordered: bool = bool(herder.get("follow_is_ordered"))
+	var hunt_joined: bool = bool(herder.get_meta("hunt_joined", false))
+	var raid_joined: bool = bool(herder.get_meta("raid_joined", false))
+	var state_is_party: bool = false
+	var fsm: Node = herder.get("fsm") as Node
+	if fsm and fsm.has_method("get_current_state_name"):
+		state_is_party = str(fsm.get_current_state_name()) == "party"
+	return RaidMotivePicker.in_a_party(follow_ordered, hunt_joined, raid_joined, state_is_party)
+
+
 ## Wild herdables: move straight toward herder (replaces inline block in herd_state).
 func update_follow_wild(_delta: float) -> bool:
 	if not _npc or not _npc.herder or not is_instance_valid(_npc.herder):
@@ -55,7 +68,10 @@ func update_follow_wild(_delta: float) -> bool:
 func attach(new_herder: Node2D) -> void:
 	if not _npc or not new_herder or not is_instance_valid(new_herder):
 		return
-	if new_herder.has_meta("hunt_joined") and bool(new_herder.get_meta("hunt_joined")):
+	var capture_attach: bool = bool(new_herder.get_meta("raid_capture_attach", false))
+	if capture_attach:
+		new_herder.remove_meta("raid_capture_attach")
+	if not RaidMotivePicker.may_herd_wild(_herder_in_party(new_herder), capture_attach):
 		return
 	if _npc.is_herded and _npc.herder == new_herder:
 		return

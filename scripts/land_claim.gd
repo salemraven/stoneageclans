@@ -658,6 +658,11 @@ func should_i_defend(npc: Node) -> bool:
 		return false
 	_prune_defenders()
 	
+	# The men left at home keep the land claim until the raid ends, even after one step off the edge.
+	if bool(npc.get_meta("raid_home_posted", false)):
+		if npc not in assigned_defenders:
+			add_defender(npc)
+		return true
 	# If not in pool, can't defend
 	if npc not in assigned_defenders:
 		return false

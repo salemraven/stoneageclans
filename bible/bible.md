@@ -586,13 +586,15 @@ One **mode** active at a time when clansmen are selected. The **stance row** (th
 
 The stance is **`command_context.mode`**. Speed and when they leave the shape: **`bible/rts.md`** §4.2 and §4.3. The old agro-threshold and chase-distance columns were unused and are scrap.
 
-| Stance | Clansman speed | Leave the shape (**agro_meter** cap) |
-|--------|----------------|-------------------------|
-| **FOLLOW** | 1.0× | 40 |
-| **GUARD** | 0.75× | 70 |
-| **ATTACK** | 0.85× | 100 |
+| Stance | Clansman speed | Shape |
+|--------|----------------|--------|
+| **FOLLOW** | 1.0× | Loose arc behind the leader |
+| **GUARD** | 0.75× | Ring around the leader |
+| **ATTACK** | 0.85× | Line in front of the leader |
 
-**HUNT stances:** Stalk is 0.5× and leaves the shape at 40. Arc is a curve ahead and walks at **0.85×**, the same as Attack. Ambush and Hide use cover (`hide_state`). See **`bible/rts.md`** §11a.
+The shape holds through the middle of the meter. Full, and a living foe is the target, he charges. Empty, and a living foe is the target, he runs. Guard and Attack lean the meter toward a fight. They do not pin it, and they do not set a number where the slot breaks. See **`bible/rts.md`** §4.3.
+
+**HUNT stances:** Stalk is 0.5× and a wider arc behind the leader. Arc is a curve ahead and walks at **0.85×**, the same as Attack. Ambush and Hide use cover (`hide_state`). The same meter owns the charge and the run. See **`bible/rts.md`** §11a.
 
 ### War Horn vs hunt
 

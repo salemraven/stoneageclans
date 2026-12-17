@@ -1012,6 +1012,49 @@ func _claim_has_intruder() -> bool:
 	return territory != null and territory.has_method("has_village_intruder") and bool(territory.call("has_village_intruder"))
 
 
+func _own_claim_radius() -> float:
+	if territory != null and territory.get("radius") != null:
+		return float(territory.get("radius"))
+	return 400.0
+
+
+func _intruder_still_inside() -> bool:
+	## The zone list can be empty while a fighter is still standing in the circle.
+	return _enemy_fighter_within(_own_claim_radius())
+
+
+func _enemy_fighter_can_hit_claim() -> bool:
+	## A spear reaches past the circle. Hold while that spear can still reach the land claim.
+	var reach: float = _own_claim_radius() + ThrowHitResolverScript.SPEAR_RANGE_PX
+	return _enemy_fighter_within(reach)
+
+
+func _enemy_fighter_within(reach: float) -> bool:
+	if _claim_has_intruder() and reach + 0.01 >= _own_claim_radius():
+		return true
+	if territory == null or not is_instance_valid(territory) or not (territory is Node2D):
+		return false
+	if not territory.has_method("_is_enemy_of_claim"):
+		return false
+	var tree: SceneTree = territory.get_tree()
+	if tree == null:
+		return false
+	var origin: Vector2 = (territory as Node2D).global_position
+	for body in tree.get_nodes_in_group("npcs"):
+		if body == null or not is_instance_valid(body) or not (body is Node2D):
+			continue
+		if body.has_method("is_dead") and bool(body.call("is_dead")):
+			continue
+		var health: Node = body.get_node_or_null("HealthComponent")
+		if health != null and bool(health.get("is_dead")):
+			continue
+		if not bool(territory.call("_is_enemy_of_claim", body)):
+			continue
+		if origin.distance_to((body as Node2D).global_position) <= reach:
+			return true
+	return false
+
+
 func _camp_needs_materialize() -> bool:
 	## Bodies are only created when someone is actually here and the people are still asleep.
 	if _claim_has_intruder():
@@ -2089,6 +2132,11 @@ func _count_fighters_in_fsm(state_name: String) -> int:
 			n += 1
 	return n
 
+func recount_fighters_for_proof() -> void:
+	_npc_snapshot.clear()
+	_refresh_clan_members()
+
+
 func _refresh_clan_members() -> void:
 	"""Refresh the list of clan members."""
 	clan_members.clear()
@@ -2782,6 +2830,9 @@ func _update_alert_decay(delta: float) -> void:
 		return
 	
 	alert_decay_timer += delta
+	if alert_decay_timer >= ALERT_DECAY_TIME and RaidMotivePickerScript.alert_holds_for_intruder(_enemy_fighter_can_hit_claim()):
+		alert_decay_timer = 0.0
+		return
 	if alert_decay_timer >= ALERT_DECAY_TIME:
 		alert_decay_timer = 0.0
 		
@@ -3651,7 +3702,8 @@ func _touch_raid_quiet() -> void:
 
 
 func _living_clan_fighters() -> int:
-	if roster != null and SettlementPartyScript.home_fighter_count(roster) > 0:
+	var count_bodies: bool = territory != null and bool(territory.get_meta("raid_proof_count_bodies", false))
+	if not count_bodies and roster != null and SettlementPartyScript.home_fighter_count(roster) > 0:
 		return SettlementPartyScript.home_fighter_count(roster)
 	var n: int = 0
 	for body in cavemen:
@@ -3675,42 +3727,6 @@ func _nearest_neighbor_distance() -> float:
 		return 1.0
 	return maxf(nearest, 1.0)
 
-
-func _find_weak_enemy() -> Node:
-	"""Pick a raid target from the closest known neighbors. A larger clan is not a target. Distance prefers the nearer one."""
-	var best_target: Node = null
-	var best_score: float = -INF
-	var our_strength: int = _living_clan_fighters()
-	if our_strength <= 0 or territory == null:
-		return null
-
-	var eligible: Array = []
-	var nearest: float = INF
-	for enemy_claim in nearby_enemy_claims:
-		if not is_instance_valid(enemy_claim):
-			continue
-		var enemy_strength: int = _count_enemy_fighters(enemy_claim)
-		if enemy_strength > our_strength:
-			continue
-		var distance: float = territory.global_position.distance_to(enemy_claim.global_position)
-		eligible.append(enemy_claim)
-		nearest = minf(nearest, distance)
-	nearest = maxf(nearest, 1.0)
-	for enemy_claim in eligible:
-		var distance: float = territory.global_position.distance_to(enemy_claim.global_position)
-		var enemy_strength: int = _count_enemy_fighters(enemy_claim)
-		var size_score: float = float(our_strength - enemy_strength) / float(our_strength)
-		var distance_score: float = clampf(nearest / maxf(distance, 1.0), 0.0, 1.0)
-		var score: float = size_score * 0.7 + distance_score * 0.3
-		if score > best_score:
-			best_score = score
-			best_target = enemy_claim
-
-	return best_target
-
-func _find_best_raid_target() -> Node:
-	"""Find the best raid target based on multiple factors."""
-	return _find_weak_enemy()  # For now, same logic
 
 func _start_raid(target: Node, why: String = "", goal: String = "") -> void:
 	"""Set raid intent - NPCs will discover this and self-organize."""
@@ -3801,6 +3817,8 @@ func _update_raid(delta: float) -> void:
 	
 	# Count raiders who have joined (via land claim pool or meta)
 	var raider_count: int = _count_active_raiders()
+	_keep_raid_followers_on_leader()
+	_stamp_raid_leg()
 	
 	match raid_intent["state"]:
 		RaidState.RECRUITING:
@@ -3826,6 +3844,8 @@ func _update_raid(delta: float) -> void:
 			):
 				_log_raid_goal_fail("no_prizes_home")
 				_begin_raid_retreat("goal_failed")
+			elif _walk_home_with_prize():
+				_begin_raid_retreat("prize_in_hand")
 			elif _raid_goal_is_complete():
 				_log_raid_goal_done()
 				_begin_raid_retreat("goal_done")
@@ -3835,11 +3855,17 @@ func _update_raid(delta: float) -> void:
 				_cancel_raid("raiders_lost")
 		
 		RaidState.RETREATING:
-			# NPCs will read this and return home
-			# Complete raid after retreat timeout (30s in retreat phase, not total raid time)
-			var retreat_elapsed: float = (Time.get_ticks_msec() / 1000.0) - raid_intent["phase_start_time"]
-			if retreat_elapsed > 30.0:
-				_complete_raid("retreat_complete")
+			# Home is the land claim. She must arrive too. The stall ends a party that never arrives.
+			_tick_raid_prize_states()
+			var retreat_elapsed: float = (Time.get_ticks_msec() / 1000.0) - float(raid_intent["phase_start_time"])
+			var leader_home: Node = _raid_party_leader_node()
+			var inside_home: bool = leader_home is Node2D and _is_in_own_claim(leader_home as Node2D)
+			var stall_sec: float = float(_raid_tune("raid_home_stall_sec"))
+			var still_following: bool = _walk_home_with_prize()
+			var home_ready: bool = inside_home and not RaidMotivePickerScript.home_waits_for_prize(inside_home, still_following)
+			if RaidMotivePickerScript.raid_home_done(home_ready, retreat_elapsed, stall_sec):
+				_finish_capture_on_the_way_home()
+				_complete_raid("retreat_complete" if inside_home else "home_stall")
 
 func _raid_clan_morale_should_calloff() -> bool:
 	if clan_morale >= CLAN_MORALE_RAID_CALLOFF:
@@ -4010,6 +4036,7 @@ static func on_raider_break(npc: Node) -> void:
 func _begin_raid_retreat(reason: String) -> void:
 	_log_raid_phase_change("ACTIVE", "RETREATING")
 	raid_intent["state"] = RaidState.RETREATING
+	raid_intent["retreat_reason"] = reason
 	raid_intent["phase_start_time"] = Time.get_ticks_msec() / 1000.0
 	if territory:
 		raid_intent["target_position"] = territory.global_position
@@ -4017,6 +4044,8 @@ func _begin_raid_retreat(reason: String) -> void:
 	_send_raid_party_home()
 	if reason == "enemies_defeated":
 		print("⚔️ ClanBrain %s: Enemies defeated, retreat intent set" % clan_name)
+	elif reason == "prize_in_hand":
+		print("⚔️ ClanBrain %s: Prize in hand, walking home" % clan_name)
 	else:
 		print("⚔️ ClanBrain %s: Raid called off (%s)" % [clan_name, reason])
 
@@ -4142,27 +4171,24 @@ func get_raid_intent() -> Dictionary:
 	"""Get raid intent for NPCs to read."""
 	return raid_intent
 
-# === Pull-based API for NPCs ===
+# === Party membership. The brain picks the men. ===
 
 func should_npc_raid(npc: Node) -> bool:
-	"""Check if an NPC should join the raid (NPC calls this)."""
+	## The brain already formed the party. A man who was not picked does not join.
 	if raid_intent["state"] == RaidState.NONE:
 		return false
 	if not npc or not is_instance_valid(npc):
 		return false
-	if npc.has_meta("raid_joined") and npc.get_meta("raid_joined") == true:
-		return true
-	# Don't raid if defending
-	if territory and npc in territory.assigned_defenders:
-		return false
-	# Check if quota is met
-	var current_raiders: int = _count_active_raiders()
-	if current_raiders >= raid_intent["raider_quota"]:
-		return false  # Quota full
-	return true
+	var is_leader: bool = _raid_party_leader_node() == npc
+	var is_follower: bool = false
+	for f in _raid_party_follower_list():
+		if f == npc:
+			is_follower = true
+			break
+	return RaidMotivePickerScript.on_formed_party(is_leader, is_follower)
 
 func npc_join_raid(npc: Node) -> void:
-	"""NPC joins the raid (NPC calls this when deciding to raid)."""
+	"""The brain marks a man it already put on the raiding party."""
 	if not npc or not is_instance_valid(npc):
 		return
 	npc.set_meta("raid_joined", true)
@@ -4174,6 +4200,13 @@ func npc_leave_raid(npc: Node) -> void:
 	if not npc or not is_instance_valid(npc):
 		return
 	npc.remove_meta("raid_joined")
+	npc.remove_meta("raid_back_to_goal")
+	npc.remove_meta("raid_leg")
+	npc.remove_meta("raid_leg_fight_open")
+	if npc.has_meta("raid_road_answer"):
+		npc.remove_meta("raid_road_answer")
+	if npc.has_meta("raid_answer_thrower"):
+		npc.remove_meta("raid_answer_thrower")
 	if npc.has_meta("flight_line_offset"):
 		npc.remove_meta("flight_line_offset")
 
@@ -4244,9 +4277,12 @@ func _form_raid_party(max_raiders: int) -> void:
 		return da > db
 	)
 	var home_names: PackedStringArray = PackedStringArray()
+	var home_men: Array = []
 	var home_skip: int = mini(reserve_n, maxi(0, follower_pool.size() - (MIN_RAID_PARTY_SIZE - 1)))
 	for i in range(home_skip):
-		home_names.append(str(follower_pool[i].get("npc_name")))
+		var posted: Node = follower_pool[i]
+		home_names.append(str(posted.get("npc_name")))
+		home_men.append(posted)
 	var followers: Array = []
 	var cap: int = maxi(0, mini(max_raiders, candidates.size()) - 1)
 	for i in range(home_skip, follower_pool.size()):
@@ -4255,10 +4291,13 @@ func _form_raid_party(max_raiders: int) -> void:
 		followers.append(follower_pool[i])
 	if followers.is_empty():
 		return
+	for posted_man in home_men:
+		_post_raid_home_guard(posted_man)
 	territory.set_meta("raid_party_leader", leader)
 	territory.set_meta("raid_party_followers", followers.duplicate())
 	territory.set_meta("raid_form_left", false)
 	territory.set_meta("raid_home_guard", home_names)
+	territory.set_meta("raid_home_posted", home_men)
 	territory.remove_meta("raid_form_logged")
 	for f in followers:
 		if not is_instance_valid(f):
@@ -4399,9 +4438,6 @@ func _tick_raid_form_up() -> void:
 		return
 	if territory.has_method("has_village_intruder") and territory.has_village_intruder():
 		return
-	if not _is_in_own_claim(leader as Node2D):
-		if leader.steering_agent and leader.steering_agent.has_method("hold_still"):
-			pass
 	var all_in: bool = outside == 0 and inside == pruned.size()
 	if not territory.has_meta("raid_form_logged"):
 		var lname: String = str(leader.get("npc_name"))
@@ -4491,7 +4527,7 @@ func _tick_raid_food_loot(enemy_claim: Node) -> void:
 		var npc_inv: Variant = body.get("inventory")
 		if npc_inv == null:
 			continue
-		if _raider_bag_full(body):
+		if _inventory_has_no_room(body):
 			continue
 		for i in range(inv.slot_count):
 			var slot = inv.slots[i]
@@ -4512,11 +4548,31 @@ func _tick_raid_food_loot(enemy_claim: Node) -> void:
 			break
 
 
+func _raider_can_hit_building(building: Node) -> bool:
+	if building == null or not is_instance_valid(building) or not (building is Node2D):
+		return false
+	var origin: Vector2 = (building as Node2D).global_position
+	var reach: float = ThrowHitResolverScript.SPEAR_RANGE_PX
+	var men: Array = _raid_party_follower_list()
+	var leader: Node = _raid_party_leader_node()
+	if leader != null:
+		men.append(leader)
+	for body in men:
+		if body == null or not is_instance_valid(body) or not (body is Node2D):
+			continue
+		if body.has_method("is_dead") and bool(body.call("is_dead")):
+			continue
+		if origin.distance_to((body as Node2D).global_position) <= reach:
+			return true
+	return false
+
+
 func _tick_raid_capture_setup(enemy_claim: Node, goal: String, delta: float) -> void:
 	var bt: Variant = raid_intent.get("building_target")
 	var building_goal_locked: bool = bool(raid_intent.get("raid_building_goal_locked", false))
 	if bt != null and is_instance_valid(bt):
-		if DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")) and bt.has_method("take_damage"):
+		# The watch may hit the hut, but only once a man in the party is close enough to strike it.
+		if DebugConfig and bool(DebugConfig.get("enable_raid_capture_proof")) and bt.has_method("take_damage") and _raider_can_hit_building(bt):
 			bt.take_damage(120.0 * delta)
 		if is_instance_valid(bt):
 			return
@@ -4709,7 +4765,12 @@ func _tick_raid_prize_states() -> void:
 		if node.has_method("is_wild") and node.is_wild() and not bool(node.get("is_herded")):
 			_set_raid_prize_state(pid, "lost", "wild")
 			continue
-		if bool(node.get("is_herded")) and leader != null:
+		var capture_taken: bool = bool(node.get_meta("raid_capture_taken", false))
+		var still_herded: bool = bool(node.get("is_herded"))
+		if RaidMotivePickerScript.prize_follow_lost(capture_taken, still_herded):
+			_set_raid_prize_state(pid, "lost", "herd_lost")
+			continue
+		if still_herded and leader != null:
 			var h: Node = node.get("herder")
 			if h == null or not is_instance_valid(h) or not bool(h.get_meta("raid_joined", false)):
 				_set_raid_prize_state(pid, "lost", "herd_lost")
@@ -4854,7 +4915,7 @@ func _raid_goal_is_complete() -> bool:
 				store_food = _claim_inventory_has_food(inv)
 			return RaidMotivePickerScript.is_food_goal_done(
 				bool(raid_intent.get("food_arrived", false)),
-				_raid_all_in_range_bags_full(),
+				_raid_all_in_range_no_room(),
 				store_food
 			)
 		RaidMotivePickerScript.GOAL_TAKE_WOMEN, RaidMotivePickerScript.GOAL_TAKE_ANIMALS:
@@ -4862,7 +4923,44 @@ func _raid_goal_is_complete() -> bool:
 	return false
 
 
+func _walk_home_with_prize() -> bool:
+	var counts: Dictionary = _pending_prize_counts()
+	return RaidMotivePickerScript.walk_home_with_prize(int(counts.get("pending", 0)), int(counts.get("in_hand", 0)))
+
+
+func _pending_prize_counts() -> Dictionary:
+	var pending := 0
+	var in_hand := 0
+	var goal: String = str(raid_intent.get("goal", ""))
+	if goal != RaidMotivePickerScript.GOAL_TAKE_WOMEN and goal != RaidMotivePickerScript.GOAL_TAKE_ANIMALS:
+		return {"pending": 0, "in_hand": 0}
+	for entry in raid_intent.get("raid_prizes", []) as Array:
+		if entry is not Dictionary or str(entry.get("state", "")) != "pending":
+			continue
+		pending += 1
+		var node: Node = instance_from_id(int(entry.get("prize_id", 0)))
+		if node == null or not is_instance_valid(node):
+			continue
+		if bool(node.get_meta("raid_capture_taken", false)) and bool(node.get("is_herded")):
+			in_hand += 1
+	return {"pending": pending, "in_hand": in_hand}
+
+
+func _finish_capture_on_the_way_home() -> void:
+	if bool(raid_intent.get("goal_done_logged", false)):
+		return
+	var goal: String = str(raid_intent.get("goal", ""))
+	if goal != RaidMotivePickerScript.GOAL_TAKE_WOMEN and goal != RaidMotivePickerScript.GOAL_TAKE_ANIMALS:
+		return
+	var cap_end: Dictionary = RaidMotivePickerScript.evaluate_capture_prizes(raid_intent.get("raid_prizes", []))
+	if bool(cap_end.get("done", false)):
+		_log_raid_goal_done()
+	elif bool(cap_end.get("failed", false)):
+		_log_raid_goal_fail("no_prizes_home")
+
+
 func _log_raid_goal_done() -> void:
+	raid_intent["goal_done_logged"] = true
 	var goal: String = str(raid_intent.get("goal", ""))
 	print("RAID_GOAL_DONE clan=%s goal=%s why=%s" % [clan_name, goal, str(raid_intent.get("why", ""))])
 	_notify_main_capture_proof("RAID_GOAL_DONE clan=%s goal=%s why=%s" % [clan_name, goal, str(raid_intent.get("why", ""))])
@@ -4873,7 +4971,7 @@ func _log_raid_goal_done() -> void:
 			pi.raid_goal_done(clan_name, goal, str(raid_intent.get("why", "")))
 
 
-func _raid_all_in_range_bags_full() -> bool:
+func _raid_all_in_range_no_room() -> bool:
 	var target: Node = raid_intent.get("target")
 	if target == null or not is_instance_valid(target):
 		return false
@@ -4891,28 +4989,18 @@ func _raid_all_in_range_bags_full() -> bool:
 		if body.global_position.distance_to(target.global_position) > rad:
 			continue
 		any_in_range = true
-		if not _raider_bag_full(body):
+		if not _inventory_has_no_room(body):
 			return false
 	return any_in_range
 
 
-func _raid_party_any_bag_full() -> bool:
-	var leader: Node = _raid_party_leader_node()
-	if leader and _raider_bag_full(leader):
+func _inventory_has_no_room(body: Node) -> bool:
+	if body == null or not is_instance_valid(body):
 		return true
-	for f in _raid_party_follower_list():
-		if f and is_instance_valid(f) and _raider_bag_full(f):
-			return true
-	return false
-
-
-func _raider_bag_full(body: Node) -> bool:
 	var inv: Variant = body.get("inventory")
-	if inv == null or not inv.has_method("get_used_slots"):
+	if inv == null or not inv.has_method("has_space"):
 		return true
-	var pct: float = NPCConfig.gather_deposit_threshold if NPCConfig else 0.4
-	var need: int = int(ceil(float(inv.slot_count) * pct))
-	return int(inv.get_used_slots()) >= need
+	return RaidMotivePickerScript.food_carry_stops(bool(inv.has_space()))
 
 
 func _claim_inventory_has_food(inv: Variant) -> bool:
@@ -5018,7 +5106,89 @@ func apply_leader_death_shock(dead_leader_name: String) -> void:
 	])
 
 
+func _post_raid_home_guard(man: Node) -> void:
+	if man == null or not is_instance_valid(man) or territory == null:
+		return
+	if territory.has_method("add_defender"):
+		territory.add_defender(man)
+	man.set("defend_target", territory)
+	man.set_meta("raid_home_posted", true)
+	if man.has_meta("guard_rest_until"):
+		man.remove_meta("guard_rest_until")
+	if man.has_meta("defend_last_exit_time"):
+		man.remove_meta("defend_last_exit_time")
+	var quota: int = int(territory.get_meta("defender_quota", 0))
+	var posted_count: int = territory.assigned_defenders.size()
+	if posted_count > quota:
+		territory.set_meta("defender_quota", posted_count)
+	var fsm: Node = man.get_node_or_null("FSM")
+	if fsm:
+		fsm.evaluation_timer = 0.0
+
+
+func _release_raid_home_guard() -> void:
+	if territory == null or not territory.has_meta("raid_home_posted"):
+		return
+	var posted: Array = territory.get_meta("raid_home_posted", []) as Array
+	for man in posted:
+		if man == null or not is_instance_valid(man):
+			continue
+		man.remove_meta("raid_home_posted")
+		man.set("defend_target", null)
+		if territory.has_method("remove_defender"):
+			territory.remove_defender(man)
+		var fsm: Node = man.get_node_or_null("FSM")
+		if fsm:
+			fsm.evaluation_timer = 0.0
+	territory.remove_meta("raid_home_posted")
+
+
+func _stamp_raid_leg() -> void:
+	## One person fight while the raid is active, and one on the walk home. A new leg clears the last fight.
+	var step: int = int(raid_intent.get("state", 0))
+	var party: Array = _raid_party_follower_list().duplicate()
+	var leader: Node = _raid_party_leader_node()
+	if leader != null:
+		party.append(leader)
+	for body in party:
+		if body == null or not is_instance_valid(body):
+			continue
+		var prev: int = int(body.get_meta("raid_leg")) if body.has_meta("raid_leg") else -1
+		if prev == step:
+			continue
+		body.set_meta("raid_leg", step)
+		if body.has_meta("raid_back_to_goal"):
+			body.remove_meta("raid_back_to_goal")
+		if body.has_meta("raid_leg_fight_open"):
+			body.remove_meta("raid_leg_fight_open")
+
+
+func _keep_raid_followers_on_leader() -> void:
+	var leader: Node = _raid_party_leader_node()
+	if leader == null or not is_instance_valid(leader):
+		return
+	for f in _raid_party_follower_list():
+		if f == null or not is_instance_valid(f):
+			continue
+		if f == leader:
+			continue
+		if f.has_method("is_dead") and bool(f.call("is_dead")):
+			continue
+		if bool(f.get("follow_is_ordered")) and f.get("herder") == leader:
+			continue
+		f.set("is_herded", true)
+		f.set("herder", leader)
+		f.set("follow_is_ordered", true)
+		f.set("herd_mentality_active", true)
+		if f.has_method("set_follow_mode_from_string"):
+			f.set_follow_mode_from_string("FOLLOW")
+		PartyCommandUtils.apply_context_to_follower(leader, f)
+		if HerdManager:
+			HerdManager.register_follower(leader, f)
+
+
 func _disband_raid_party(reason: String) -> void:
+	_release_raid_home_guard()
 	if not territory or not territory.has_meta("raid_party_leader"):
 		return
 	var leader: Node = territory.get_meta("raid_party_leader") as Node

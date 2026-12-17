@@ -5,7 +5,7 @@
 
 **See also:** [bible/story_data.md](bible/story_data.md) §11 (moodles), [guides/character_layers.md](guides/character_layers.md) (LOD + layer stack), [guides/lag.md](guides/lag.md) (hero caps), [bible/genetics.md](bible/genetics.md) (face genes), [bible/fight_or_flight.md](bible/fight_or_flight.md) (Fight / Flight HUD — separate from face presets).
 
-**Code today:** Procedural eyes in `scripts/tools/tuner_body_visual.gd`. Genes → `scripts/genetics/phenotype.gd`, written at birth in `scripts/genetics/birth_engine.gd` (`eye_scale_mul`, `eye_aspect`, nose, brow). **No mouth layer yet.**
+**Code today:** Eyes + emotion mouths in `scripts/tools/tuner_body_visual.gd` (tuner `--eyes-edit`). Grey-144 mouth masks in `assets/characters/mouths_emotion/`. **Each emotion** (angry/fear/neutral/sad/happy) has its own tuner pin + fitted scale on `layered_blank_1.tres` (`mouth_local_by_emotion`, `mouth_scale_by_emotion`); **Copy for chat** includes all five in `mouth_tunes`. Genes multiply each fitted mouth/nose base — [bible/genetics.md](bible/genetics.md).
 
 ---
 
@@ -135,20 +135,34 @@ Optional slow **openness** pulse on the **same** idle preset (like blink). **No*
 
 ## Emotion mouths (moodle / combat read)
 
-**Starter set (v1)** — templates are **our** emoji-style art, not stock packs. **Art paths: TBD** in repo.
+**Locked Dec 2026** — director sheet (nose drawn only as placement reference; **mouths are the asset**).
 
-| Preset | Eyes | Mouth | Notes |
-|--------|------|-------|-------|
-| **Laughing** | Squeezed shut curves | Wide open smile, teeth | Tears arc **outward** from eye corners (not down cheek) |
-| **Smiling** | Soft open | Closed upward curve | Low openness |
-| **Angry** | Narrow | Closed downward tight curve | Brow PNG may reinforce V |
-| **Scared** | Wide | Small open oval | Not full scream |
+| Source | Path |
+|--------|------|
+| Sheet | `guides/mouth_emotion_sheet.png` (also `Tests/logs/`) |
+| Borders check | `Tests/logs/mouth_emotion_sheet_borders.png` |
+| Mouth-only masks (grey 144) | `assets/characters/mouths_emotion/{angry,fear,neutral,sad,happy}.png` |
+| Mouth-only strip | `Tests/logs/mouth_emotion_mouth_only_strip.png` |
 
-All use the **same painter**; only parameters + optional 2–4 frame tear atlas on heroes.
+| Preset id | Sheet label | Mouth read |
+|-----------|-------------|------------|
+| `angry` | Angry | Grimace / gritted teeth, tension ticks |
+| `fear` | Fear | Tall open gasp |
+| `neutral` | Neutral | Thin closed lips (also usable as idle) |
+| `sad` | Sad | Downward closed curve (frown) |
+| `happy` | Happy | Wide upward smile + corner ticks |
 
-**Fight / Flight:** Combat HUD uses `!!!` / `!!` ([fight_or_flight.md](bible/fight_or_flight.md)). Face may map **Fight** → angry (or angrier variant) and **Flight** → scared when those states win the moodle stack — exact mapping in the moodle table (Open items).
+**Nose on the sheet is reference only** — do not ship those noses as mouth art; genetic / liked-sheet noses stay on the nose layer.
 
-Future: full **scream** preset with teeth (heavier repaint).
+Same outline grey as head strokes (**144**) so skin modulate matches.
+
+**Tuner — place mouth:** `bash tools/launch_tuner_mac.sh --face-edit` — drag **M** pin (mouth), **N** pin (nose); **Mouth size** / **Nose size** sliders; emotion buttons; **Save Animation** writes `mouth_local_px`, `mouth_scale_mul`, `mouth_emotion` into the layered layout.
+
+Mouth masks use the **same line bake and on-head scale** as liked-sheet noses (per-stroke dilate ~2.2, blur ~0.85, grey 144; `mouth_scale_mul` = procedural nose scale 0.375).
+
+**Fight / Flight:** Combat HUD uses `!!!` / `!!` ([fight_or_flight.md](bible/fight_or_flight.md)). Face may map **Fight** → `angry` and **Flight** → `fear` when those win the moodle stack — exact mapping in the moodle table (Open items).
+
+Idle pool in the section above can keep using `neutral` / soft variants; emotion overrides idle when a moodle owns the face.
 
 ---
 

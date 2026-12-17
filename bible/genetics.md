@@ -5,7 +5,7 @@
 
 **Shipped appearance:** hair + skin + **body height/width** + **nose, brow, eye size, eye shape, pupil color**. Kids inherit through `BirthEngine` (one copy from each parent). **Head size** (tall vs wide skull) is next; **sex dimorphism** is coded but off (no catalog loci yet). Clothes and hair must stay parented to the body or head they sit on so they stretch with those genes.
 
-**Planned (mouth — not in catalog yet):** procedural mouth **size** and **default idle** expression from additive loci; same birth write path as eyes. Does not add new PNG mouth variants per person. Spec: [emotion.md](../emotion.md) § Idle mouths.
+**Shipped (mouth size + nose size):** additive loci like eyes — tuner lock-in sets **placement** and **fitted base scale** on `layered_blank_1.tres`; genes multiply that base **0.85–1.15** per person. Emotion mouth art is shared (not per-genome PNG). Spec: [emotion.md](../emotion.md).
 
 How the face is drawn: [guides/character_layers.md](../guides/character_layers.md) § Shipped face.
 
@@ -39,7 +39,14 @@ At birth, for the nose and then again for the brow:
 3. The child wears the mother's copy with chance `Sm / (Sm + Sd)`. 5 against 1 is about 83/17. Equal strength is 50/50. The other copy is stored in slot 1.
 4. The child's strength gene is a normal 50/50 mix. It can favor a nose that came from the other parent.
 
-Placement and size stay locked: nose at `(19.81, -147.61)` scale `0.9`, brow at `(17.13, -173.5)` scale `0.9`. Genes only pick which file. If the file is missing, the fallback is nose 2 and brow 4.
+**Placement** stays on the shared layout (`assets/character_cards/layered_blank_1.tres`) — tuner / animation receipts lock pins. **Which picture** is genes only for nose and brow files. **Scale** for nose and mouth is layout base × gene factor (below). Brow scale stays on the layout unless we add brow-size genes later. Fallback art: nose 2, brow 4.
+
+| Locus | Kind | What it does |
+|-------|------|----------------|
+| `nose_size_a`…`nose_size_d` | Additive `N` / `n` | Count of `N` → factor **0.85–1.15** on the locked nose scale (fitted base from tuner, currently **0.35** on clansmen_1). |
+| `mouth_size_a`…`mouth_size_d` | Additive `M` / `m` | Count of `M` → factor **0.85–1.15** on the locked mouth scale (fitted base **0.475**). |
+
+Procedural liked-sheet noses use the same pin and genetic scale; `nose_strength` still only affects inheritance weight, not drawn size.
 
 ### Eyes — size, shape, and pupil color
 
@@ -70,7 +77,7 @@ Blink and looking around are **cosmetic**. They are not genes, not on the sim ti
 |-------|------|
 | Locus list | `scripts/genetics/locus_catalog.gd` |
 | Gene → picture | `scripts/genetics/phenotype.gd` |
-| Birth mix + profile fields (`nose_id`, `brow_id`, `eye_scale_mul`, `eye_aspect`, `pupil_color`) | `scripts/genetics/birth_engine.gd` |
+| Birth mix + profile fields (`nose_id`, `brow_id`, `eye_scale_mul`, `eye_aspect`, `pupil_color`, `nose_scale_mul`, `mouth_scale_mul`) | `scripts/genetics/birth_engine.gd` |
 | Apply on the pawn | `PlaceholderCardService._apply_genetic_face` |
 | Draw eyes, blink, gaze | `scripts/tools/tuner_body_visual.gd` |
 | Locked placement | `assets/character_cards/layered_blank_1.tres` |

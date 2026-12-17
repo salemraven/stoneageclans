@@ -1,14 +1,18 @@
 extends RefCounted
 class_name MoraleBar
 
-## One 0–100 bar. Flight when bar is below the personal flight line (default 50, bravery shifts it).
+## The agro meter is the one bar. Empty with a foe is flight. Full is the charge. The middle is the order.
 
 const FightFlight = preload("res://scripts/combat/fight_flight.gd")
 const CombatAllyCheck = preload("res://scripts/systems/combat_ally_check.gd")
 
-const DEFAULT_BAR := 50.0
-const DRIFT_TO := 50.0
+const DEFAULT_BAR := 0.0
+const DRIFT_TO := 0.0
 const DRIFT_SPEED := 4.0
+const CHARGE_AT := 100.0
+const CHARGE_PUSH := 15.0
+const ORDER_LEAN := 70.0
+const CONTACT_START := 50.0
 const KILL_SELF := 12.0
 const KILL_NEARBY := 5.0
 const DEATH_NEARBY := -14.0
@@ -35,29 +39,57 @@ static func is_fighter(npc: Node) -> bool:
 static func current(npc: Node) -> float:
 	if npc == null:
 		return DEFAULT_BAR
-	if npc.get("morale_bar") != null:
-		return clampf(float(npc.get("morale_bar")), 0.0, 100.0)
-	if npc.has_meta(META_BAR):
-		return clampf(float(npc.get_meta(META_BAR)), 0.0, 100.0)
+	if npc.get("agro_meter") != null:
+		return clampf(float(npc.get("agro_meter")), 0.0, 100.0)
 	return DEFAULT_BAR
 
 
 static func _set_bar(npc: Node, value: float) -> void:
 	var v: float = clampf(value, 0.0, 100.0)
+	npc.set("agro_meter", v)
+	if "agro_meter" in npc:
+		npc.agro_meter = v
 	npc.set_meta(META_BAR, v)
 	if "morale_bar" in npc:
 		npc.set("morale_bar", v)
 
 
+static func meter_is_full(npc: Node) -> bool:
+	return current(npc) >= CHARGE_AT
+
+
+## A man who fills and charges nudges the others on the same order. Only a bar that reaches full goes with him.
+static func push_same_order(npc: Node) -> void:
+	if npc == null or not is_instance_valid(npc):
+		return
+	var leader: Node = npc
+	if bool(npc.get("follow_is_ordered")):
+		var herder: Variant = npc.get("herder")
+		if herder is Node and is_instance_valid(herder):
+			leader = herder as Node
+	var tree: SceneTree = npc.get_tree()
+	if tree == null:
+		return
+	for n in tree.get_nodes_in_group("npcs"):
+		if n == null or not is_instance_valid(n) or n == npc:
+			continue
+		if not is_fighter(n):
+			continue
+		var on_order: bool = n == leader or (bool(n.get("follow_is_ordered")) and n.get("herder") == leader)
+		if not on_order:
+			continue
+		_apply_delta(n, CHARGE_PUSH, "charge")
+
+
 static func flight_line(npc: Node) -> float:
-	var line: float = DEFAULT_BAR
+	var line: float = 25.0
 	var b: float = 0.5
 	if NPCConfig and NPCConfig.get("flee_default_bravery") != null:
 		b = float(NPCConfig.flee_default_bravery)
 	var bvar: Variant = npc.get("bravery") if npc else null
 	if bvar != null and float(bvar) >= 0.0:
 		b = clampf(float(bvar), 0.0, 1.0)
-	line = DEFAULT_BAR - (b - 0.5) * 30.0
+	line = 25.0 - (b - 0.5) * 20.0
 	if npc and npc.has_meta("flight_line_offset"):
 		line += float(npc.get_meta("flight_line_offset", 0.0))
 	return clampf(line, 15.0, 85.0)
@@ -75,6 +107,11 @@ static func should_flight(npc: Node, target: Node) -> bool:
 		return false
 	if not is_fighter(npc):
 		return false
+	# A resting meter is calm. The first foe starts him in the middle. A bar that later falls under the line is a run.
+	if not bool(npc.get_meta("meter_contact", false)):
+		npc.set_meta("meter_contact", true)
+		if current(npc) < 1.0:
+			_set_bar(npc, CONTACT_START)
 	return current(npc) < flight_line(npc)
 
 
@@ -231,6 +268,11 @@ static func tick_drift(npc: Node, delta: float) -> void:
 		var st: String = str(fsm.get_current_state_name())
 		if st == "combat" or st == "flee_combat":
 			return
+	var foe: Variant = npc.get("combat_target")
+	if foe is Node and is_instance_valid(foe) and _is_person(foe as Node):
+		return
+	if npc.has_meta("meter_contact"):
+		npc.remove_meta("meter_contact")
 	var bar: float = current(npc)
 	if absf(bar - DRIFT_TO) < 0.5:
 		_set_bar(npc, DRIFT_TO)

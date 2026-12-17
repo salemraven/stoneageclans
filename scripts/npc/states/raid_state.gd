@@ -1,23 +1,17 @@
 extends "res://scripts/npc/states/base_state.gd"
 
-# Raid State - NPCs participating in a clan raid
-# Phase 3 Part C: Pull-based raiding system
-#
-# Responsibilities:
-# - Move toward raid target with group
-# - Engage enemies aggressively
-# - Break and retreat on panic / losses
-#
-# ClanBrain decides WHEN to raid
-# This state decides HOW to raid moment-to-moment
+# The brain forms the raiding party and decides the march.
+# This state only walks the leader: form up, go to the enemy claim, work the goal, go home.
+
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
+const RaidRoadAnswerScript = preload("res://scripts/ai/raid_road_answer.gd")
+const ThrowHitResolver = preload("res://scripts/combat/throw_hit_resolver.gd")
 
 enum RaidPhase { ASSEMBLING, MOVING, ENGAGING, RETREATING }
 
 var raid_phase: RaidPhase = RaidPhase.ASSEMBLING
 var land_claim: Node = null
 var clan_brain: RefCounted = null
-var assembly_timeout: float = 30.0  # Max time waiting to assemble
-var assembly_timer: float = 0.0
 var _raid_abort_logged: bool = false
 
 func enter() -> void:
@@ -43,9 +37,7 @@ func enter() -> void:
 	# Set hostile mode for combat
 	npc.set("is_hostile", true)
 	
-	# Start in assembling phase
 	raid_phase = RaidPhase.ASSEMBLING
-	assembly_timer = 0.0
 	
 	var npc_name_str: String = npc.get("npc_name") if npc.get("npc_name") != null else str(npc.name)
 	print("⚔️ RAID_STATE: %s joined raid (phase: ASSEMBLING)" % npc_name_str)
@@ -74,7 +66,14 @@ func update(delta: float) -> void:
 	if not npc:
 		return
 	
-	if _is_following():
+	# The raid leader is not a follower. A follow order must not pull him into the party.
+	if _is_raid_party_leader():
+		if bool(npc.get("follow_is_ordered")) or bool(npc.get("is_herded")):
+			npc.set("follow_is_ordered", false)
+			npc.set("is_herded", false)
+			npc.set("herder", null)
+			npc.set("herd_mentality_active", false)
+	elif _is_following():
 		if fsm:
 			var nt_rf: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
 			if nt_rf == "caveman" or nt_rf == "clansman":
@@ -93,82 +92,152 @@ func update(delta: float) -> void:
 			fsm.change_state("wander")
 		return
 	
-	# Get raid intent from clan brain
 	var raid_intent: Dictionary = clan_brain.get_raid_intent() if clan_brain.has_method("get_raid_intent") else {}
-	var raid_state_enum: int = raid_intent.get("state", 0)
-	
-	# Update phase based on clan brain raid state
-	match raid_state_enum:
-		0:  # NONE - raid ended
-			if fsm:
-				fsm.change_state("wander")
-			return
-		1:  # RECRUITING
+	var brain_state: int = int(raid_intent.get("state", 0))
+	if brain_state == 0:
+		if fsm:
+			fsm.change_state("wander")
+		return
+	var step: int = RaidRules.march_step(brain_state, _inside_home(), _inside_enemy())
+	match step:
+		RaidRules.March.FORM_HOLD, RaidRules.March.FORM_WALK:
 			raid_phase = RaidPhase.ASSEMBLING
-		2:  # ACTIVE
-			if raid_phase == RaidPhase.ASSEMBLING:
-				raid_phase = RaidPhase.MOVING
-		3:  # RETREATING
-			raid_phase = RaidPhase.RETREATING
-	
-	# Execute current phase
-	if land_claim and is_instance_valid(land_claim):
-		clan_brain = clan_brain if clan_brain else null
-	match raid_phase:
-		RaidPhase.ASSEMBLING:
 			_update_assembling(delta)
-		RaidPhase.MOVING:
+		RaidRules.March.MARCH:
+			raid_phase = RaidPhase.MOVING
 			_update_moving(delta)
-		RaidPhase.ENGAGING:
+		RaidRules.March.WORK:
+			raid_phase = RaidPhase.ENGAGING
 			_update_engaging(delta)
-		RaidPhase.RETREATING:
+		RaidRules.March.HOME:
+			raid_phase = RaidPhase.RETREATING
 			_update_retreating(delta)
+		_:
+			if npc.has_meta("raid_return_dist_mult"):
+				npc.remove_meta("raid_return_dist_mult")
+			if npc.has_meta("raid_return_speed_mult"):
+				npc.remove_meta("raid_return_speed_mult")
+	RaidRoadAnswerScript.tick(npc)
 
 func _update_assembling(_delta: float) -> void:
-	"""Hold at claim center until ClanBrain marks form complete."""
+	## Walk to the land claim if he is outside it. Hold still only once he is inside.
 	if not land_claim or not is_instance_valid(land_claim):
 		_find_clan_brain()
-	if npc.steering_agent and npc.steering_agent.has_method("hold_still"):
-		npc.steering_agent.hold_still()
+	var center: Vector2 = land_claim.global_position if land_claim else npc.global_position
+	if _inside_home():
+		if npc.steering_agent and npc.steering_agent.has_method("hold_still"):
+			npc.steering_agent.hold_still()
+		elif npc.steering_agent:
+			npc.steering_agent.set_target_position(center)
 	elif npc.steering_agent:
-		var center: Vector2 = land_claim.global_position if land_claim else npc.global_position
-		npc.steering_agent.set_target_position(center)
+		if npc.steering_agent.has_method("retarget_seek"):
+			npc.steering_agent.retarget_seek(center)
+		else:
+			npc.steering_agent.set_target_position(center)
 	if npc.has_method("set_raid_form_signal"):
 		var left: bool = land_claim != null and land_claim.has_meta("raid_form_left") and bool(land_claim.get_meta("raid_form_left"))
 		npc.set_raid_form_signal(not left)
 
 
 func _update_moving(_delta: float) -> void:
-	"""Move toward raid target."""
+	"""Stop and throw outside the land claim, then step in, then cross the edge."""
 	var target_pos: Vector2 = clan_brain.get_raid_target_position() if clan_brain.has_method("get_raid_target_position") else Vector2.ZERO
-	
 	if target_pos == Vector2.ZERO:
 		_emit_raid_abort_if_needed("no_raid_target_position")
-		# No target - retreat
-		raid_phase = RaidPhase.RETREATING
 		return
-	
+	var intent: Dictionary = clan_brain.get_raid_intent() if clan_brain.has_method("get_raid_intent") else {}
+	var raid_target: Node = intent.get("target") as Node if intent.get("target") is Node else null
+	var enemy_clan: String = str(raid_target.get("clan_name")) if raid_target != null and raid_target.get("clan_name") != null else ""
+	var defender: Node = _find_nearest_enemy(enemy_clan, npc.global_position, ThrowHitResolver.SPEAR_RANGE_PX)
+	var cap: int = int(clan_brain._raid_tune("raid_approach_throws")) if clan_brain.has_method("_raid_tune") else 2
+	var phase: String = str(npc.get_meta("raid_approach_phase", "close"))
+	var loosed: int = int(npc.get_meta("raid_approach_loosed", 0))
+	if phase == "done" or (defender == null and phase == "close"):
+		_clear_approach_hold()
+		if npc.steering_agent:
+			npc.steering_agent.set_target_position(target_pos)
+		return
+	if phase == "close" and defender != null:
+		npc.set_meta("raid_approach_phase", "volley")
+		npc.set_meta("raid_approach_stop", npc.global_position)
+		npc.set_meta("raid_approach_loosed", 0)
+		npc.set_meta("raid_approach_counting", true)
+		phase = "volley"
+		loosed = 0
+	if phase == "volley" or phase == "volley2":
+		if npc.steering_agent and npc.steering_agent.has_method("hold_still"):
+			npc.steering_agent.hold_still()
+		if defender != null:
+			RaidRoadAnswerScript.begin(npc, defender)
+		if loosed >= cap:
+			RaidRoadAnswerScript.end_answer(npc)
+			npc.set_meta("raid_approach_loosed", 0)
+			if phase == "volley":
+				npc.set_meta("raid_approach_phase", "step")
+			else:
+				npc.set_meta("raid_approach_phase", "done")
+				_clear_approach_hold()
+		return
+	if phase == "step":
+		var edge: Vector2 = _claim_edge_toward(raid_target, npc.global_position)
+		var stop: Vector2 = npc.get_meta("raid_approach_stop", npc.global_position) as Vector2
+		var mid: Vector2 = RaidRules.approach_step_point(stop, edge)
+		if npc.steering_agent:
+			npc.steering_agent.set_target_position(mid)
+		if npc.global_position.distance_to(mid) <= 36.0:
+			npc.set_meta("raid_approach_phase", "volley2")
+			npc.set_meta("raid_approach_loosed", 0)
+			npc.set_meta("raid_approach_counting", true)
+		return
 	if npc.steering_agent:
 		npc.steering_agent.set_target_position(target_pos)
-	
-	# Check if we've arrived at target
-	var distance: float = npc.global_position.distance_to(target_pos)
-	var raid_target = clan_brain.raid_intent.get("target") if clan_brain else null
-	var target_radius: float = 400.0
-	if raid_target and is_instance_valid(raid_target) and "radius" in raid_target:
-		target_radius = raid_target.radius
-	
-	if distance < target_radius:
-		# Arrived at target - start engaging
-		raid_phase = RaidPhase.ENGAGING
-		print("⚔️ RAID_STATE: %s arrived at target, engaging" % npc.npc_name)
+
+
+func _clear_approach_hold() -> void:
+	if npc == null:
+		return
+	npc.set_meta("raid_approach_counting", false)
+
+
+func _claim_edge_toward(claim: Node, from_pos: Vector2) -> Vector2:
+	if claim == null or not is_instance_valid(claim) or not (claim is Node2D):
+		return from_pos
+	var center: Vector2 = (claim as Node2D).global_position
+	var radius: float = _claim_radius(claim)
+	var away: Vector2 = from_pos - center
+	if away.length_squared() < 1.0:
+		away = Vector2.RIGHT * radius
+	else:
+		away = away.normalized() * radius
+	return center + away
+
+
+func _claim_radius(claim: Node) -> float:
+	if claim != null and "radius" in claim:
+		return float(claim.radius)
+	return 400.0
+
+
+func _inside_home() -> bool:
+	if npc == null or land_claim == null or not is_instance_valid(land_claim):
+		return false
+	return npc.global_position.distance_to(land_claim.global_position) <= _claim_radius(land_claim)
+
+
+func _inside_enemy() -> bool:
+	if npc == null or clan_brain == null or not clan_brain.has_method("get_raid_intent"):
+		return false
+	var raid_target: Variant = clan_brain.get_raid_intent().get("target")
+	if raid_target == null or not is_instance_valid(raid_target):
+		return false
+	return npc.global_position.distance_to(raid_target.global_position) <= _claim_radius(raid_target)
+
 
 func _update_engaging(_delta: float) -> void:
 	"""Work the raid goal at the camp. Nearby defenders interrupt; do not wipe the camp."""
 	var raid_target = clan_brain.raid_intent.get("target") if clan_brain else null
 	if not raid_target or not is_instance_valid(raid_target):
 		_emit_raid_abort_if_needed("raid_target_invalid")
-		raid_phase = RaidPhase.RETREATING
 		return
 
 	var intent: Dictionary = clan_brain.get_raid_intent() if clan_brain.has_method("get_raid_intent") else {}
@@ -181,10 +250,17 @@ func _update_engaging(_delta: float) -> void:
 	elif ClanBrainTuningConfig:
 		interrupt_radius = float(ClanBrainTuningConfig.raid_defender_interrupt_radius)
 
-	var nearest_enemy: Node = _find_nearest_enemy(enemy_clan, npc.global_position, interrupt_radius)
-	if nearest_enemy:
-		npc.set("combat_target", nearest_enemy)
-		npc.set("agro_meter", 100.0)
+	# A spear on the march does not give up the hut, and it does not walk him onto the thrower.
+	if bool(npc.get_meta("raid_road_answer", false)):
+		_steer_work_goal(raid_target, intent)
+		return
+
+	# Only a man who is attacking the party. A man standing on the edge is not the fight.
+	var attacker: Node = _defender_attacking_party(enemy_clan)
+	if attacker != null and RaidRules.defender_is_attacking(true):
+		RaidRoadAnswerScript.begin(npc, attacker)
+		if npc.steering_agent and npc.steering_agent.has_method("hold_still"):
+			npc.steering_agent.hold_still()
 		return
 
 	var building_target: Variant = intent.get("building_target")
@@ -210,26 +286,97 @@ func _update_engaging(_delta: float) -> void:
 	if npc.steering_agent:
 		npc.steering_agent.set_target_position(target_pos)
 
+
+func _steer_work_goal(raid_target: Node, intent: Dictionary) -> void:
+	var pos: Vector2 = raid_target.global_position
+	var building: Variant = intent.get("building_target")
+	if building is Node2D and is_instance_valid(building):
+		pos = (building as Node2D).global_position
+	if npc.steering_agent:
+		npc.steering_agent.set_target_position(pos)
+
+
 func _update_retreating(_delta: float) -> void:
-	"""Return home."""
+	## Walk home. Already standing inside the land claim is not the end. The brain ends the raid.
 	if not land_claim or not is_instance_valid(land_claim):
 		_find_clan_brain()
-	
-	if land_claim and is_instance_valid(land_claim):
-		var home_pos: Vector2 = land_claim.global_position
-		if npc.steering_agent:
+	if not land_claim or not is_instance_valid(land_claim):
+		return
+	var home_pos: Vector2 = land_claim.global_position
+	if _inside_home():
+		if npc.steering_agent and npc.steering_agent.has_method("hold_still"):
+			npc.steering_agent.hold_still()
+		elif npc.steering_agent:
 			npc.steering_agent.set_target_position(home_pos)
-		
-		# Check if we're home
-		var distance: float = npc.global_position.distance_to(home_pos)
-		if distance < land_claim.radius:
-			print("⚔️ RAID_STATE: %s returned home, exiting raid" % npc.npc_name)
-			if fsm:
-				fsm.change_state("wander")
+	elif npc.steering_agent:
+		npc.steering_agent.set_target_position(home_pos)
+	_apply_return_pace()
+
+
+func _apply_return_pace() -> void:
+	if npc == null or clan_brain == null or not clan_brain.has_method("get_raid_intent"):
+		return
+	var intent: Dictionary = clan_brain.get_raid_intent()
+	var goal: String = str(intent.get("goal", ""))
+	var reason: String = str(intent.get("retreat_reason", ""))
+	var carrying: bool = reason == "prize_in_hand" or (reason == "goal_done" and goal == RaidRules.GOAL_FOOD)
+	var kills: bool = goal == RaidRules.GOAL_WEAKEN
+	var failed_empty: bool = (reason == "goal_failed" or reason == "morale") and reason != "prize_in_hand"
+	var dist_mult: float = 1.0
+	var speed_mult: float = 1.0
+	if clan_brain.has_method("_raid_tune"):
+		dist_mult = float(clan_brain._raid_tune("raid_return_dist_mult"))
+		speed_mult = float(clan_brain._raid_tune("raid_return_speed_mult"))
+	npc.set_meta("raid_return_dist_mult", dist_mult)
+	if RaidRules.return_is_slow(carrying, kills, failed_empty):
+		npc.set_meta("raid_return_speed_mult", speed_mult)
 	else:
-		# No home - just exit
-		if fsm:
-			fsm.change_state("wander")
+		npc.set_meta("raid_return_speed_mult", 1.0)
+
+
+func _defender_attacking_party(enemy_clan: String) -> Node:
+	if enemy_clan == "" or npc == null:
+		return null
+	var tree: SceneTree = npc.get_tree()
+	if tree == null:
+		return null
+	for other in tree.get_nodes_in_group("npcs"):
+		if not is_instance_valid(other) or other == npc:
+			continue
+		if other.has_method("is_dead") and other.is_dead():
+			continue
+		var other_clan: String = other.get_clan_name() if other.has_method("get_clan_name") else str(other.get("clan_name"))
+		if other_clan != enemy_clan:
+			continue
+		var kind: String = str(other.get("npc_type")) if other.get("npc_type") != null else ""
+		if kind != "caveman" and kind != "clansman":
+			continue
+		var ct: Variant = other.get("combat_target")
+		if not (ct is Node) or not is_instance_valid(ct):
+			continue
+		if ct == npc or _is_party_follower(ct as Node):
+			var fsm: Node = other.get("fsm") as Node
+			if fsm and fsm.has_method("get_current_state_name") and str(fsm.get_current_state_name()) == "flee_combat":
+				continue
+			return other
+	return null
+
+
+func _is_party_follower(body: Node) -> bool:
+	if body == null or land_claim == null or not land_claim.has_meta("raid_party_followers"):
+		return false
+	var followers: Array = land_claim.get_meta("raid_party_followers") as Array
+	return followers.has(body)
+
+
+func _is_raid_party_leader() -> bool:
+	if npc == null:
+		return false
+	if land_claim == null or not is_instance_valid(land_claim):
+		_find_clan_brain()
+	if land_claim == null or not land_claim.has_meta("raid_party_leader"):
+		return false
+	return land_claim.get_meta("raid_party_leader") == npc
 
 func _raider_clan_name() -> String:
 	if npc and npc.has_method("get_clan_name"):
@@ -367,6 +514,5 @@ func get_priority() -> float:
 func get_data() -> Dictionary:
 	return {
 		"raid_phase": RaidPhase.keys()[raid_phase],
-		"has_clan_brain": clan_brain != null,
-		"assembly_timer": assembly_timer
+		"has_clan_brain": clan_brain != null
 	}

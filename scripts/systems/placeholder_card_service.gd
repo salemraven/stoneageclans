@@ -832,6 +832,14 @@ func _apply_genetic_face(layout: CharacterCardLayerLayout, entity: Node) -> void
 	layout.eye_scale_mul = PhenotypeScript.eye_scale_from_genome(genome)
 	layout.eye_aspect = PhenotypeScript.eye_aspect_from_genome(genome)
 	layout.pupil_color = PhenotypeScript.pupil_color_from_genome(genome)
+	layout.nose_scale_mul = PhenotypeScript.nose_scale_from_genome(genome)
+	layout.mouth_scale_mul = PhenotypeScript.mouth_scale_from_genome(genome)
+	layout.mouth_visible = true
+	## Procedural line noses — family from genome; pin from shared layered layout.
+	if PhenotypeScript.USE_PROCEDURAL_NOSE:
+		entity.set_meta("procedural_nose_params", PhenotypeScript.nose_params_from_genome(genome))
+	elif entity.has_meta("procedural_nose_params"):
+		entity.remove_meta("procedural_nose_params")
 
 
 func _overlay_local_offset(sprite: Sprite2D, offset_px: Vector2) -> Vector2:
@@ -1004,6 +1012,7 @@ func _apply_layered_body_mannequin(entity: Node, card_index: int) -> void:
 	var body_visual: Node = sprite.get_node_or_null("BodyVisual")
 	if body_visual and body_visual.has_method("apply_layout"):
 		body_visual.call("apply_layout", layout, _layer_layout_for_entity(entity))
+	_apply_procedural_nose_texture(entity, body_visual)
 	if body_visual and body_visual.has_method("apply_runtime_draw_layers"):
 		body_visual.call("apply_runtime_draw_layers")
 	if body_visual and body_visual.has_method("sync_head_draw_transform"):
@@ -1015,6 +1024,24 @@ func _apply_layered_body_mannequin(entity: Node, card_index: int) -> void:
 	_apply_skin_modulate(entity)
 	_apply_body_build_scale(entity)
 	sync_progress_display_position(entity)
+
+
+func _apply_procedural_nose_texture(entity: Node, body_visual: Node) -> void:
+	if entity == null or body_visual == null:
+		return
+	if not entity.has_meta("procedural_nose_params"):
+		return
+	if not body_visual.has_method("set_nose_texture"):
+		return
+	var PhenotypeScript = load("res://scripts/genetics/phenotype.gd")
+	if not PhenotypeScript.USE_PROCEDURAL_NOSE:
+		return
+	var ProceduralNose = load("res://scripts/characters/procedural_nose.gd")
+	var params: Dictionary = entity.get_meta("procedural_nose_params")
+	body_visual.call("set_nose_texture", ProceduralNose.texture_for_params(params))
+	## Grey-144 outline art — same skin modulate as head (not white-mask ink tint).
+	if body_visual.has_method("set_procedural_nose_ink"):
+		body_visual.call("set_procedural_nose_ink", false)
 
 
 func _disable_procedural_arms(entity: Node) -> void:
@@ -1477,6 +1504,7 @@ func _apply_skin_modulate(entity: Node) -> void:
 				eye_sprite.visible = true
 		var nose_sprite: Sprite2D = head.get_node_or_null("Nose") as Sprite2D
 		if nose_sprite:
+			## Liked-sheet noses are outline grey — same skin path as head/brow.
 			nose_sprite.modulate = skin
 			nose_sprite.visible = true
 		var brow_sprite: Sprite2D = head.get_node_or_null("Brow") as Sprite2D

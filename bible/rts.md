@@ -2,7 +2,7 @@
 
 **Stone Age Clans** — lightweight RTS layer on top of the sim: you **order clansmen**, set **stance**, **rally** with the horn, **defend** territory, and **break** so they go back to work.
 
-**This file:** how the RTS layer **works in code today** (May–Sep 2026).  
+**This file:** the RTS lock. The player leads with his body. The meter decides whether a man stays on that order. An AI raid has three beats on one march.  
 **Next party UI (not shipped):** press **H**, the leader blows the horn, the clansmen are called in, and a circle asks **Follow**, **Raid**, or **Hunt**. A second menu then picks that party’s modes, and every second menu has **Break**. **[party_ui.md](party_ui.md)**. The dock, pile, short horn, and I/X sheet in that file are scrap. Do not build them. The in-game HUD stays until this menu exists.
 
 **Wild herdables** use **`herd` state**, not party. Horn+herd ignore: [earlygame_vision.md](earlygame_vision.md) §5.
@@ -90,18 +90,15 @@ Ideal distances / lookahead are tuned in **`main._update_formation_slots()`** (n
 
 ### 4.3 When they leave the shape
 
-`party_state.gd` compares **`agro_meter`** to a stance cap. Past the cap they stop holding the slot and move with the leader until **fight or flight** takes over ([fight_or_flight.md](fight_or_flight.md)). Do not use **anger** as a separate term.
+The shape holds while the meter is in the middle. Full, and a living foe is the target, he charges and leaves the slot. Empty, and a living foe is the target, he runs. No foe, empty is calm. He does not run from camp because the meter is low. Do not use **anger** as a separate term. [fight_or_flight.md](fight_or_flight.md).
 
-| Mode | Leave the shape when **agro_meter** reaches |
-|------|---------------------------------------------|
-| **FOLLOW**, **STALK**, **HIDE** | 40 |
-| **GUARD** | 70 |
-| **AMBUSH** | 95 |
-| **ATTACK**, **ARC** | 100 |
+Follow, Guard, and Attack change the shape and the walk speed. Guard and Attack lean the meter toward a fight. They do not pin it there, and they do not set a number where the slot breaks. A timid man can still drain and run.
+
+When one man fills and charges, that pushes the meters of the others already on that order. Only a man whose meter then fills goes with him. The rest hold or run.
 
 ### 4.4 Recommended flow — hunt, raid, and long movement
 
-**Most efficient cross-country:** Keep the group in **Follow** while you move **long distances** over terrain (hunting approach, marching toward a raid target, exploration). **Follow** uses **full** player and clansman formation speed (**1.0×**); the band stays in a loose escort **behind** you.
+**Most efficient cross-country:** Keep the group in **Follow** while you move **long distances** over terrain (hunting approach, marching toward a raid target, exploration). **Follow** uses **full** player and clansman formation speed (**1.0×**); the party stays in a loose escort **behind** you.
 
 **Switch to Attack only when closing:** **Attack** stance **slows** the **player** (**0.85×** `formation_speed_mult`) and clansmen (**0.85×** when moving in formation). It also places the line **ahead** of you — good for **engagement**, awkward for **marches**. Treat **Attack** as a **short-range** signal: flip to **Attack** when the **prey, enemy, or objective is near**, not for crossing the whole map.
 
@@ -113,6 +110,20 @@ Ideal distances / lookahead are tuned in **`main._update_formation_slots()`** (n
 | Cautious approach, expect skirmishes | **Guard** (optional) |
 | Close enough to fight or breach | **Attack** |
 
+### 4.5 A raid march has three beats
+
+One march. The meter is whether a man stays on it. The player's party follows him: if he walks into the land claim, they follow; if he stands outside, they hold with him. An AI raid does the three beats on its own.
+
+- **Outside.** They walk until a defender is inside spear range. They stop, throw `raid_approach_throws` (2), step halfway to the edge, throw that many again, then cross. They keep the last spear. They do not run back to a man who is already out of range.
+- **Inside.** A defender who is attacking a man on the party is the fight. A man who is only standing there is not. When nobody is attacking, the goal runs: the hut, the food, or the herd.
+- **Home.** The same arc, stood further apart. Slower when someone they took is following, or the food goal is done. Normal speed when the goal was kills, or the raid failed and nobody is following.
+
+The one bar is `agro_meter`. Empty with a foe, he runs. Full, he charges, and that pushes the others on the order. Only a bar that reaches full goes with him. The horn pulls a run or a charge only when the leader's bravery is at least `horn_rally_bravery`. Men in the middle still come. An AI party has no horn. When you are leading, your body is the order. Their meters can still charge or run while you stand there.
+
+A spear that lands names the thrower once, unless he is already on a living man. A friend does not count. The leader has no slot. The center of the arc behind him turns with him, not the ends. A follower turns the slots beside his own index, and that does not include the leader. A spear that lands from outside spear range does not start a chase. An aim that has started is not dropped on the first frame past the range. The middle of the meter throws from the slot. Full is the charge. They do not walk up to a man who is only standing there.
+
+Spear range is `ThrowHitResolver.SPEAR_RANGE_PX`. The slots are the `formation_slots` already on the leader. [raid.md](raid.md) has the same beats.
+
 ---
 
 ## 5. War Horn (H)
@@ -120,7 +131,7 @@ Ideal distances / lookahead are tuned in **`main._update_formation_slots()`** (n
 - **Cooldown:** ~1 s (`RTS_CONFIG.war_horn_cooldown`)
 - **Radius:** ~1500 px (`rally_radius`)
 - Rallied units get **ordered follow** and **command_context**; stance HUD can be used after rally
-- **Skips today:** clansmen with **`combat_target`** or **`defend_target`** (already fighting or on border defend)
+- Men already in the middle of the meter still come. A man who is running or charging is pulled only when the leader's bravery is at least `horn_rally_bravery`. Under that line, those men are left where they are.
 - **Edge case (shipped):** If a clansman was **herding** wild NPCs, `_set_ordered_follow` **clears herd** so they can join formation — **breaks STEAL / cordage bond raids** if you Horn mid-herd
 
 ### Planned (earlygame_vision)

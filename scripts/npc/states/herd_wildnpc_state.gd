@@ -3,6 +3,7 @@ extends "res://scripts/npc/states/base_state.gd"
 # Preload PerceptionArea for herdable detection (AOP Phase 2)
 const PerceptionArea = preload("res://scripts/npc/components/perception_area.gd")
 const TrackingQueryScript = preload("res://scripts/systems/tracking_query.gd")
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
 
 # Herd Wild NPC State - Target-less, animal-authoritative
 # Cavemen/clansmen search for herdables. Animals attach via HerdInfluenceArea.
@@ -252,6 +253,9 @@ func exit() -> void:
 			if not is_instance_valid(animal):
 				continue
 			if animal.get("herder") == npc and animal.get("is_herded") == true:
+				# A raid prize keeps following. Leaving this state must not drop her.
+				if bool(animal.get_meta("raid_capture_taken", false)):
+					continue
 				var hc_a = animal.get_node_or_null("HerdableComponent")
 				if hc_a and hc_a.has_method("detach"):
 					hc_a.detach()
@@ -465,6 +469,14 @@ func can_enter() -> bool:
 		return false
 	if npc.has_meta("hunt_joined") and bool(npc.get_meta("hunt_joined")):
 		return false
+	if fsm and fsm.has_method("get_current_state_name") and str(fsm.get_current_state_name()) == "party":
+		return false
+	# Before the in-hand return. A taken prize must not pull him into this state.
+	if not RaidRules.raid_member_may_herd(bool(npc.get_meta("raid_joined", false))):
+		var pi_raid = npc.get_node_or_null("/root/PlaytestInstrumentor")
+		if pi_raid and pi_raid.is_enabled():
+			pi_raid.herd_wildnpc_can_enter(npc.npc_name, false, "raid_joined")
+		return false
 	# Ordered followers never herd wild animals — they follow the player
 	if npc.get("follow_is_ordered"):
 		var pi_o = npc.get_node_or_null("/root/PlaytestInstrumentor")
@@ -489,8 +501,6 @@ func can_enter() -> bool:
 		var pi_guard = npc.get_node_or_null("/root/PlaytestInstrumentor")
 		if pi_guard and pi_guard.is_enabled():
 			pi_guard.herd_wildnpc_can_enter(npc.npc_name, false, "posted_guard")
-		return false
-	if npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined")):
 		return false
 	# Clansmen in ATTACK or GUARD mode never herd — only FOLLOW mode allows herding
 	var ctx_wn: Dictionary = npc.get("command_context") if npc.get("command_context") != null else {}

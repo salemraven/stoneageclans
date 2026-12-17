@@ -1168,6 +1168,69 @@ func apply_preview_skin(skin: Color) -> void:
 		body_visual.call("apply_preview_skin", skin)
 
 
+func set_mouth_emotion(emotion: String) -> void:
+	if body_visual and body_visual.has_method("set_mouth_emotion"):
+		body_visual.call("set_mouth_emotion", emotion)
+
+
+func mouth_emotion() -> String:
+	if body_visual and body_visual.has_method("mouth_emotion"):
+		return str(body_visual.call("mouth_emotion"))
+	return "neutral"
+
+
+func set_mouth_visible(on: bool) -> void:
+	if body_visual and body_visual.has_method("set_mouth_visible"):
+		body_visual.call("set_mouth_visible", on)
+
+
+func set_mouth_scale_mul(mul: float) -> void:
+	if body_visual and body_visual.has_method("set_mouth_scale_mul"):
+		body_visual.call("set_mouth_scale_mul", mul)
+
+
+func mouth_scale_mul() -> float:
+	if body_visual and body_visual.has_method("mouth_scale_mul"):
+		return float(body_visual.call("mouth_scale_mul"))
+	return 0.42
+
+
+func set_mouth_from_global(global_pos: Vector2) -> void:
+	if body_visual and body_visual.has_method("set_mouth_from_global"):
+		body_visual.call("set_mouth_from_global", global_pos)
+
+
+func mouth_global() -> Vector2:
+	if body_visual and body_visual.has_method("mouth_global"):
+		return body_visual.call("mouth_global")
+	return Vector2.ZERO
+
+
+func mouth_contains_global(global_pos: Vector2) -> bool:
+	if body_visual and body_visual.has_method("mouth_contains_global"):
+		return bool(body_visual.call("mouth_contains_global", global_pos))
+	return false
+
+
+func set_liked_nose_family(family: int) -> void:
+	if body_visual == null:
+		return
+	var ProceduralNose = load("res://scripts/characters/procedural_nose.gd")
+	var Phenotype = load("res://scripts/genetics/phenotype.gd")
+	var fam := clampi(family, 1, 16)
+	if body_visual.has_method("set_nose_texture"):
+		body_visual.call("set_nose_texture", ProceduralNose.texture_for_params({"family": fam}))
+	if body_visual.has_method("set_procedural_nose_ink"):
+		body_visual.call("set_procedural_nose_ink", false)
+	set_meta("liked_nose_family", fam)
+
+
+func liked_nose_family() -> int:
+	if has_meta("liked_nose_family"):
+		return int(get_meta("liked_nose_family"))
+	return 1
+
+
 func set_eye_scale_mul(mul: float) -> void:
 	if body_visual and body_visual.has_method("set_eye_scale_mul"):
 		body_visual.call("set_eye_scale_mul", mul)

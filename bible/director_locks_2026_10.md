@@ -218,3 +218,23 @@ Full pipeline: [clan_founding_and_exile.md](clan_founding_and_exile.md). Term: [
 | **Per-clansman contentment** (player word: happiness): sim tick over time from hunger, losses, shame, wins, comfort at camp, etc. **Very low** = rising chance to **desert** → **wild caveman** → same exile/fork pipeline if clan slots allow ([clan_founding_and_exile.md](clan_founding_and_exile.md) §3.3). Stacks with **famine ladder** forced desertion; does not replace it. **UI:** bar or mood on **character sheet** + warning when desertion risk is high (Round 10b). | pending |
 | **Clan morale** on ClanBrain (shame/emboldened, raids) can nudge many men’s contentment at once; keep **personal** rolls for who actually leaves. | pending |
 | **Staffing:** retired **population / food-day gates** do **not** block buildings (claim tier only). **ClanBrain** may still read those old numbers as **soft weights** for gather vs defend vs search mix — never a hard gate (Round 9). | pending |
+
+## 20. Island ground — first walk (2026-12-13, map grill round 1)
+
+| Lock | Code |
+|------|------|
+| **First walk is the ground only.** Biomes must read as one seamless island. Trees and food come the day after that ground looks right. | pending |
+| **Edges are ragged**, not hard squares. Dirt speckles inside one biome are still not a new biome. **Look is animated, not photoreal.** The grass-to-snow strip was a test, not the shipping style. | pending |
+| **Glacier has no special pass.** It is hard to live on because there is almost no food and it is very cold. Those conditions are the blocker. You can walk it if you can survive. | pending |
+| **Spawns are on the coast.** Clans move inland on their own for space and resources. | pending |
+| **Any empty savanna beach** can be a start. Not one beach, and not four fixed beaches only. | pending |
+| **You can cross the glacier** if you carry food and accept the cold. | pending |
+| **Coast first, then the land claim.** Player and AI both spawn on the coast, walk to a spot they prefer, and place the land claim there. Extra NPC spawns that fill the world may appear on **any land**, never the ocean. | pending |
+| **Floors before sprites.** No grasses, trees, bushes, or resources until the floors look good. **Art:** one land floor at a time; the next starts only after you approve the last. **Code:** plain colors may stand in for floors that do not have art yet. | pending |
+| **The island is generated, not hand-drawn.** The code also generates biome change. The grass and dirt pictures in the strip were tests only. Shipping floors and sprites get new art. | pending |
+| **Shore** is sand next to water. **No photoreal fade.** Small waves come later. Ocean stays unwalkable. | pending |
+| **Rivers wait** was the old order. **Season proof includes water size:** winter shrinks a river toward a stream; summer lets it grow a bit. Nobody crosses them until that looks right. Rafts and downstream trade stay later. | pending |
+| **First island is similar to the one we already have, not a pixel copy.** Build the efficient, solid version. Other islands are not promised. | pending |
+| **Short-term goal:** watch the whole island go **summer → winter → summer** on **solid colors**. Winter: cold biomes spread, waterways shrink. Summer: warmer biomes spread, waterways grow a little. **Coast barely changes** (tropics). Storms and other special weather are much later. | pending |
+| **Look:** simple colors, ragged borders, animated not photoreal. **No textures** until this season change looks right. Savanna is the first texture after that. | pending |
+| **The test is the running climate,** not buttons. You have to be able to see the year happen. | pending |

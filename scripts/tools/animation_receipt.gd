@@ -77,8 +77,25 @@ static func _append_section(lines: PackedStringArray, title: String, block: Dict
 		lines.append("")
 		return
 	for key in block.keys():
+		if key == "mouth_tunes":
+			_append_mouth_tunes_human(lines, block[key])
+			continue
 		lines.append("%s: %s" % [str(key), _stringify_value(block[key])])
 	lines.append("")
+
+
+static func _append_mouth_tunes_human(lines: PackedStringArray, tunes: Variant) -> void:
+	if not tunes is Dictionary or tunes.is_empty():
+		return
+	lines.append("mouth_tunes:")
+	for emo in ["angry", "fear", "neutral", "sad", "happy"]:
+		if not tunes.has(emo):
+			continue
+		var row: Dictionary = tunes[emo]
+		lines.append(
+			"  %s: local %s scale %s"
+			% [emo, _stringify_value(row.get("local_px")), str(row.get("scale_mul", "?"))]
+		)
 
 
 static func _append_animation_human(lines: PackedStringArray, anim: Dictionary) -> void:
@@ -201,6 +218,13 @@ static func _build_morphology(preset: WeaponLimbPreset, rig: LimbTunerRig) -> Di
 					out["brow_texture"] = str(eyes.get("brow_texture", ""))
 					out["brow_local_px"] = _vec2_array(eyes["brow_local_px"])
 					out["brow_scale_mul"] = float(eyes.get("brow_scale_mul", 1.0))
+				if eyes.has("mouth_local_px"):
+					out["mouth_emotion"] = str(eyes.get("mouth_emotion", "neutral"))
+					out["mouth_local_px"] = _vec2_array(eyes["mouth_local_px"])
+					out["mouth_scale_mul"] = float(eyes.get("mouth_scale_mul", 0.375))
+					out["mouth_visible"] = bool(eyes.get("mouth_visible", false))
+					if eyes.has("mouth_tunes"):
+						out["mouth_tunes"] = _mouth_tunes_for_receipt(eyes["mouth_tunes"])
 			elif layout != null:
 				out["eye_left_local_px"] = _vec2_array(layout.eye_left_local_px)
 				out["eye_right_local_px"] = _vec2_array(layout.eye_right_local_px)
@@ -211,6 +235,11 @@ static func _build_morphology(preset: WeaponLimbPreset, rig: LimbTunerRig) -> Di
 				out["brow_texture"] = layout.brow_texture_path
 				out["brow_local_px"] = _vec2_array(layout.brow_local_px)
 				out["brow_scale_mul"] = layout.brow_scale_mul
+				out["mouth_emotion"] = layout.mouth_emotion
+				out["mouth_local_px"] = _vec2_array(layout.mouth_local_px)
+				out["mouth_scale_mul"] = layout.mouth_scale_mul
+				out["mouth_visible"] = layout.mouth_visible
+				out["mouth_tunes"] = _mouth_tunes_for_receipt(layout.mouth_receipt_tunes())
 		if rig.has_method("get_mannequin_layout"):
 			var mannequin = rig.get("_mannequin_layout")
 			if mannequin != null:
@@ -397,6 +426,20 @@ static func _rotation_for_export(deg: float) -> Variant:
 	if deg <= WeaponLimbPreset.ROTATION_UNSET + 1.0:
 		return "inherit_idle"
 	return snappedf(deg, 0.01)
+
+
+static func _mouth_tunes_for_receipt(raw: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if raw is Dictionary:
+		for emo in raw.keys():
+			var row: Variant = raw[emo]
+			if row is Dictionary:
+				var local: Vector2 = row.get("local_px", Vector2.ZERO)
+				out[str(emo)] = {
+					"local_px": _vec2_array(local),
+					"scale_mul": snappedf(float(row.get("scale_mul", 0.375)), 0.001),
+				}
+	return out
 
 
 static func _vec2_array(v: Vector2) -> Array:
