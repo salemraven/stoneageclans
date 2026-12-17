@@ -7,6 +7,7 @@ const CardVisualController = preload("res://scripts/systems/card_visual_controll
 
 const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
 const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
+const FaceFeatureOverlap = preload("res://scripts/characters/face_feature_overlap.gd")
 const BODY_DRAW_Z_INDEX := 1
 const HEAD_DRAW_Z_INDEX := 2
 const WEAPON_DRAW_Z_INDEX := 3
@@ -986,6 +987,7 @@ func _apply_mouth_attachment() -> void:
 	_mouth_sprite.scale = Vector2.ONE * mouth_scale_mul()
 	_mouth_sprite.visible = _layer_layout.mouth_visible
 	_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(_preview_skin)
+	_apply_face_feature_overlap_guard()
 
 
 func set_mouth_visible(on: bool) -> void:
@@ -1236,10 +1238,56 @@ func set_nose_from_global(global_pos: Vector2) -> void:
 	if _head_pivot == null or _layer_layout == null:
 		return
 	var local := _head_pivot.to_local(global_pos)
-	if _facing_left():
-		local.x = -local.x
-	_layer_layout.nose_local_px = local
+	var east_visual := _to_east_head_local(local)
+	var sc := _resolved_nose_scale().x
+	var align_east := ProceduralNose.visual_align_offset(_nose_art_id) * sc
+	## Pin anchor (bridge), not sprite center — matches _apply_nose_attachment.
+	_layer_layout.nose_local_px = east_visual - align_east
 	_apply_nose_attachment()
+
+
+func _to_east_head_local(local: Vector2) -> Vector2:
+	if _facing_left():
+		return Vector2(-local.x, local.y)
+	return local
+
+
+func _from_east_head_local(east: Vector2) -> Vector2:
+	return _to_east_head_local(east)
+
+
+func _apply_face_feature_overlap_guard() -> void:
+	if _nose_sprite == null or _mouth_sprite == null or _layer_layout == null:
+		return
+	if not _layer_layout.mouth_visible:
+		return
+	if _nose_sprite.texture == null or _mouth_sprite.texture == null:
+		return
+	var emo := CharacterCardLayerLayout.normalize_mouth_emotion_id(_layer_layout.mouth_emotion)
+	var nose_pin := _layer_layout.nose_local_px
+	var mouth_pin := _layer_layout.get_mouth_local_for_emotion(emo)
+	var nose_sc := _resolved_nose_scale().x
+	var mouth_sc := mouth_scale_mul()
+	var align_east := ProceduralNose.visual_align_offset(_nose_art_id) * nose_sc
+	var adj := FaceFeatureOverlap.resolve(
+		nose_pin,
+		align_east,
+		nose_sc,
+		_nose_sprite.texture,
+		mouth_pin,
+		mouth_sc,
+		_mouth_sprite.texture
+	)
+	var ns: float = adj.get("nose_scale", nose_sc)
+	var ms: float = adj.get("mouth_scale", mouth_sc)
+	var nudge_y: float = adj.get("mouth_nudge_y", 0.0)
+	var align := ProceduralNose.visual_align_offset(_nose_art_id) * ns
+	var nose_draw := _from_east_head_local(nose_pin + align)
+	_nose_sprite.position = nose_draw
+	_nose_sprite.scale = Vector2.ONE * ns
+	var mouth_draw := _from_east_head_local(mouth_pin + Vector2(0.0, nudge_y))
+	_mouth_sprite.position = mouth_draw
+	_mouth_sprite.scale = Vector2.ONE * ms
 
 
 func nose_contains_global(global_pos: Vector2) -> bool:

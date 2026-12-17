@@ -21,6 +21,7 @@ bash tools/launch_tuner_mac.sh --nose-edit
 
 - `scripts/characters/procedural_nose.gd` — crops ink from `guides/nose_line_reference.png` (five fixed rects), white alpha mask, `tint_for_skin(skin)` on the sprite
 - `TunerBodyVisual` — scale in head1 pixels: `nose_target_width_on_head_px` / `TEX_W` × fine-tune
+- `scripts/characters/face_feature_overlap.gd` — runtime min gap between nose and mouth ink when gene scales grow; mouth nudge down then shared shrink (layout pins unchanged)
 
 ---
 
