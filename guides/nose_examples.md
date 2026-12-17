@@ -5,9 +5,11 @@
 **Sources of truth**
 
 - Pick sheet: `Tests/logs/nose_reference_pick.png` (examples **1–3** are the shipped families)
-- **Liked variations (style lock):** `guides/nose_liked_variations.png` (same in `Tests/logs/`) — 4×4 board
-- **Liked variations sheet 2:** `guides/nose_liked_variations_2.png` — 5×4 board (20 noses)
-- **Liked variations sheet 3 (shipped faces):** `guides/nose_liked_variations_3.png` — 4×4 / 16 noses → `family_1`…`family_16`
+- **Liked variations (style lock):** `guides/nose_liked_variations.png` — 4×4 board (16)
+- **Liked variations sheet 2:** `guides/nose_liked_variations_2.png` — 5×4 board (**20** noses; not all baked to `family_*` yet)
+- **Liked variations sheet 3 (shipped in game):** `guides/nose_liked_variations_3.png` — 4×4 → `family_1`…`family_16`
+- **Legacy line strip:** `guides/nose_line_reference.png` — old 5-across reference (fallback loader only)
+- **Bounding debug (locked layout):** `tools/export_nose_bounding_sheet.gd` → `Tests/logs/nose_bounding_sheet.png` — **family masks only**, ids 1–16 (see `guides/nose_check.md`)
 - Mid-weight strip (easy glance): `Tests/logs/nose_liked_midweight_row.png`
 - Family masks: `assets/characters/noses_example/family_1.png` … `family_16.png` — **outline grey 144** (same as head/body strokes) + soft alpha
 - Loader: `scripts/characters/procedural_nose.gd` (as-is — **no warp / no generate**)

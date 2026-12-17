@@ -1146,6 +1146,12 @@ func nose_scale_mul() -> float:
 	return 1.0
 
 
+func nose_scale_fine_mul() -> float:
+	if body_visual and body_visual.has_method("nose_scale_fine_mul"):
+		return float(body_visual.call("nose_scale_fine_mul"))
+	return nose_scale_mul()
+
+
 func nose_global() -> Vector2:
 	if body_visual and body_visual.has_method("nose_global"):
 		return body_visual.call("nose_global")

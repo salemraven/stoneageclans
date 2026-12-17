@@ -6,6 +6,8 @@ class_name TunerBodyVisual
 const CardVisualController = preload("res://scripts/systems/card_visual_controller.gd")
 
 const PartsRegistry = preload("res://scripts/config/character_card_parts_registry.gd")
+const ProceduralNose = preload("res://scripts/characters/procedural_nose.gd")
+const FaceFeatureOverlap = preload("res://scripts/characters/face_feature_overlap.gd")
 const BODY_DRAW_Z_INDEX := 1
 const HEAD_DRAW_Z_INDEX := 2
 const WEAPON_DRAW_Z_INDEX := 3
@@ -35,6 +37,7 @@ const MOUTH_DRAW_Z_INDEX := 3
 const HAIR_FRONT_Z_INDEX := 3
 const HAT_DRAW_Z_INDEX := 5
 const MOUTH_PATH_FMT := "res://assets/characters/mouths_emotion/%s.png"
+const MouthTexturePrep = preload("res://scripts/characters/mouth_texture_prep.gd")
 const MOUTH_EMOTIONS: PackedStringArray = ["angry", "fear", "neutral", "sad", "happy"]
 ## Source oval is drawn big so it stays smooth when the pawn is zoomed.
 const EYE_DOT_TEX_PX := 64
@@ -42,6 +45,7 @@ const EYE_DOT_TEX_PX := 64
 const RUNTIME_EYE_DIAMETER_DISPLAY_PX := 6.5
 const RUNTIME_PAWN_HEIGHT_PX := 56.0
 const EYE_DOT_MODULATE := Color(0.12, 0.1, 0.08, 1.0)
+var _nose_art_id: String = "2"
 
 @export var body_texture_path: String = PartsRegistry.BLANK_BODY_PATH
 @export var head_texture_path: String = PartsRegistry.BLANK_HEAD_PATH
@@ -326,9 +330,12 @@ func _uses_runtime_draw_layers() -> bool:
 	if sprite_root == null:
 		return false
 	var entity := sprite_root.get_parent()
-	if entity == null or not PlaceholderCardService:
+	if entity == null:
 		return false
-	return PlaceholderCardService.uses_layered_body_mannequin(entity)
+	var svc := get_tree().root.get_node_or_null("PlaceholderCardService")
+	if svc == null:
+		return false
+	return svc.uses_layered_body_mannequin(entity)
 
 
 func _apply_draw_layers() -> void:
@@ -493,6 +500,10 @@ func has_hair_layer() -> bool:
 
 func get_hair_sprite() -> Sprite2D:
 	return _hair_sprite
+
+
+func get_brow_sprite() -> Sprite2D:
+	return _brow_sprite
 
 
 func is_facing_right() -> bool:
@@ -944,7 +955,7 @@ func _build_mouth_layer() -> void:
 	_mouth_sprite.centered = true
 	_mouth_sprite.z_as_relative = true
 	_mouth_sprite.z_index = MOUTH_DRAW_Z_INDEX
-	_mouth_sprite.modulate = _preview_skin
+	_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(_preview_skin)
 	_head_pivot.add_child(_mouth_sprite)
 	_cache_mouth_hit_box()
 	_apply_mouth_attachment()
@@ -959,6 +970,7 @@ func _load_mouth_texture(emotion: String) -> Texture2D:
 		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 		if img != null:
 			img.convert(Image.FORMAT_RGBA8)
+			MouthTexturePrep.prepare_image(img)
 			return ImageTexture.create_from_image(img)
 	return _load_texture(path)
 
@@ -974,7 +986,8 @@ func _apply_mouth_attachment() -> void:
 	_mouth_sprite.flip_h = _facing_left()
 	_mouth_sprite.scale = Vector2.ONE * mouth_scale_mul()
 	_mouth_sprite.visible = _layer_layout.mouth_visible
-	_mouth_sprite.modulate = _preview_skin
+	_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(_preview_skin)
+	_apply_face_feature_overlap_guard()
 
 
 func set_mouth_visible(on: bool) -> void:
@@ -1110,7 +1123,8 @@ func _build_nose_layer() -> void:
 	if stale:
 		stale.queue_free()
 	_nose_sprite = null
-	var tex := _load_texture(_layer_layout.nose_texture_path)
+	_nose_art_id = ProceduralNose.art_id_from_texture_path(_layer_layout.nose_texture_path)
+	var tex := ProceduralNose.texture_for_art_id(_nose_art_id)
 	if tex == null:
 		return
 	_nose_sprite = Sprite2D.new()
@@ -1129,16 +1143,22 @@ func _apply_nose_attachment() -> void:
 	var pos := _layer_layout.nose_local_px
 	if _facing_left():
 		pos.x = -pos.x
-	_nose_sprite.position = pos
+	var sc := _resolved_nose_scale().x
+	var align := ProceduralNose.visual_align_offset(_nose_art_id) * sc
+	if _facing_left():
+		align.x = -align.x
+	_nose_sprite.position = pos + align
+	## Reference tips +X; flip only when the head looks left.
 	_nose_sprite.flip_h = _facing_left()
-	_nose_sprite.scale = Vector2.ONE * nose_scale_mul()
+	_nose_sprite.scale = Vector2.ONE * sc
 
 
 func set_nose_texture_path(path: String) -> void:
 	if _layer_layout == null or path.is_empty():
 		return
 	_layer_layout.nose_texture_path = path
-	var tex := _load_texture(path)
+	_nose_art_id = ProceduralNose.art_id_from_texture_path(path)
+	var tex := ProceduralNose.texture_for_art_id(_nose_art_id)
 	if tex == null:
 		return
 	set_nose_texture(tex)
@@ -1192,9 +1212,22 @@ func set_nose_scale_mul(mul: float) -> void:
 
 
 func nose_scale_mul() -> float:
+	return _resolved_nose_scale().x
+
+
+## Layout fine-tune (0.9 default) — use for Limb Tuner slider, same as `brow_scale_mul`.
+func nose_scale_fine_mul() -> float:
 	if _layer_layout == null:
 		return 1.0
 	return maxf(0.05, _layer_layout.nose_scale_mul)
+
+
+func _resolved_nose_scale() -> Vector2:
+	## Nose width is defined in head1 texture pixels (same space as nose_local_px), not runtime pawn height.
+	var fine := maxf(0.05, _layer_layout.nose_scale_mul) if _layer_layout else 1.0
+	var head_w := PartsRegistry.nose_target_width_on_head_px()
+	var base := (head_w / float(ProceduralNose.TEX_W)) * fine
+	return Vector2.ONE * base
 
 
 func nose_global() -> Vector2:
@@ -1205,10 +1238,56 @@ func set_nose_from_global(global_pos: Vector2) -> void:
 	if _head_pivot == null or _layer_layout == null:
 		return
 	var local := _head_pivot.to_local(global_pos)
-	if _facing_left():
-		local.x = -local.x
-	_layer_layout.nose_local_px = local
+	var east_visual := _to_east_head_local(local)
+	var sc := _resolved_nose_scale().x
+	var align_east := ProceduralNose.visual_align_offset(_nose_art_id) * sc
+	## Pin anchor (bridge), not sprite center — matches _apply_nose_attachment.
+	_layer_layout.nose_local_px = east_visual - align_east
 	_apply_nose_attachment()
+
+
+func _to_east_head_local(local: Vector2) -> Vector2:
+	if _facing_left():
+		return Vector2(-local.x, local.y)
+	return local
+
+
+func _from_east_head_local(east: Vector2) -> Vector2:
+	return _to_east_head_local(east)
+
+
+func _apply_face_feature_overlap_guard() -> void:
+	if _nose_sprite == null or _mouth_sprite == null or _layer_layout == null:
+		return
+	if not _layer_layout.mouth_visible:
+		return
+	if _nose_sprite.texture == null or _mouth_sprite.texture == null:
+		return
+	var emo := CharacterCardLayerLayout.normalize_mouth_emotion_id(_layer_layout.mouth_emotion)
+	var nose_pin := _layer_layout.nose_local_px
+	var mouth_pin := _layer_layout.get_mouth_local_for_emotion(emo)
+	var nose_sc := _resolved_nose_scale().x
+	var mouth_sc := mouth_scale_mul()
+	var align_east := ProceduralNose.visual_align_offset(_nose_art_id) * nose_sc
+	var adj := FaceFeatureOverlap.resolve(
+		nose_pin,
+		align_east,
+		nose_sc,
+		_nose_sprite.texture,
+		mouth_pin,
+		mouth_sc,
+		_mouth_sprite.texture
+	)
+	var ns: float = adj.get("nose_scale", nose_sc)
+	var ms: float = adj.get("mouth_scale", mouth_sc)
+	var nudge_y: float = adj.get("mouth_nudge_y", 0.0)
+	var align := ProceduralNose.visual_align_offset(_nose_art_id) * ns
+	var nose_draw := _from_east_head_local(nose_pin + align)
+	_nose_sprite.position = nose_draw
+	_nose_sprite.scale = Vector2.ONE * ns
+	var mouth_draw := _from_east_head_local(mouth_pin + Vector2(0.0, nudge_y))
+	_mouth_sprite.position = mouth_draw
+	_mouth_sprite.scale = Vector2.ONE * ms
 
 
 func nose_contains_global(global_pos: Vector2) -> bool:
@@ -1534,15 +1613,24 @@ func apply_preview_skin(skin: Color) -> void:
 	if _head_sprite:
 		_head_sprite.modulate = skin
 	if _nose_sprite:
-		if _procedural_nose_ink:
-			var ProceduralNose = load("res://scripts/characters/procedural_nose.gd")
-			_nose_sprite.modulate = ProceduralNose.tint_for_skin(skin)
-		else:
-			_nose_sprite.modulate = skin
+		_nose_sprite.modulate = ProceduralNose.tint_for_skin(skin)
 	if _brow_sprite:
 		_brow_sprite.modulate = skin
 	if _mouth_sprite:
-		_mouth_sprite.modulate = skin
+		_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(skin)
+
+
+## Headless composites: open eyes, white sclera, pupils at layout color.
+func freeze_eyes_for_preview() -> void:
+	_blink_openness = 1.0
+	_blink_phase = "wait"
+	_gaze = Vector2.ZERO
+	_apply_eyes_attachment()
+	if _eye_left_sprite:
+		_eye_left_sprite.modulate = Color.WHITE
+	if _eye_right_sprite:
+		_eye_right_sprite.modulate = Color.WHITE
+	_place_pupils()
 
 
 func eyes_receipt_fields() -> Dictionary:

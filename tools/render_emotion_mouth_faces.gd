@@ -34,7 +34,6 @@ func _run() -> void:
 		return
 
 	ProceduralNose._cache.clear()
-	ProceduralNose._base_masks.clear()
 
 	var sheet_w := 8 + COLS * CELL
 	var sheet_h := 8 + ROWS * CELL + LABEL_H

@@ -25,6 +25,11 @@ const HAIR_TONE_IDS: Array[String] = [
 ]
 const HAIR_SHEET_SIZE := Vector2(500.0, 700.0)
 const HEAD1_SHEET_SIZE := Vector2(307.0, 350.0)
+## Nose span on head1 at reference tune (layout `nose_scale_mul` 0.9). Calibrated to nose2 in-game.
+## Base line-nose width on head1; × NOSE_DRAW_SIZE_MUL for in-game read (tuner can still fine-tune).
+const NOSE_WIDTH_ON_HEAD_RATIO := 0.118
+const NOSE_DRAW_SIZE_MUL := 3.5
+const NOSE_HALO_LUMINANCE_MAX := 0.68
 ## head1.png top-left on the locked HEAD GUIDE layer in 500×700 hair sheets.
 const HEAD_GUIDE_TOP_LEFT_IN_HAIR_PX := Vector2(96.5, 310.0)
 const DEFAULT_LAYOUT_PATH := PARTS_DIR + "layered_blank_1.tres"
@@ -295,3 +300,109 @@ static func load_hair_texture(layout: CharacterCardLayerLayout = null) -> Textur
 	var active := layout if layout else get_layout()
 	var path := active.hair_texture_path if active else HAIR1_PATH
 	return _load_png(path)
+
+
+## Opaque nose pixels only — ignores light JPEG/AI halos when measuring width.
+static func nose_content_width_px(tex: Texture2D) -> float:
+	var img := _texture_to_image(tex)
+	if img == null or img.is_empty():
+		return 1.0
+	return float(_nose_opaque_rect(img).size.x)
+
+
+## CPU preview: drop fringe pixels so skin modulate does not paint a square bbox.
+static func crop_nose_image_for_draw(img: Image) -> Image:
+	if img == null or img.is_empty():
+		return img
+	var used := _nose_opaque_rect(img)
+	if used.size.x < 1 or used.size.y < 1:
+		return img
+	return img.get_region(used)
+
+
+static func nose_target_width_on_head_px() -> float:
+	return HEAD1_SHEET_SIZE.x * NOSE_WIDTH_ON_HEAD_RATIO * NOSE_DRAW_SIZE_MUL
+
+
+## Sprite scale on HeadPivot (before `head_scale`). Multiply by layout `nose_scale_mul` for tuner fine-tune.
+static func auto_nose_scale_mul(tex: Texture2D, fine_tune: float = 0.9) -> float:
+	var w := nose_content_width_px(tex)
+	if w < 1.0:
+		return maxf(0.05, fine_tune)
+	var base := nose_target_width_on_head_px() / w
+	return maxf(0.05, base * maxf(0.05, fine_tune))
+
+
+static func normalize_nose_image_for_import(img: Image) -> Image:
+	if img == null or img.is_empty():
+		return img
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var lum := (c.r + c.g + c.b) / 3.0
+			if lum < 0.08:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			if lum > NOSE_HALO_LUMINANCE_MAX:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var a := c.a
+			if lum >= 0.20:
+				a = 1.0
+			else:
+				a = clampf((0.38 - lum) * 3.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(lum, lum, lum, a))
+	_erode_light_fringe(img, 2)
+	var used := _nose_opaque_rect(img)
+	if used.size.x < 1 or used.size.y < 1:
+		return img
+	var crop := img.get_region(used)
+	var tw := maxi(int(roundf(nose_target_width_on_head_px() / 0.9)), 8)
+	var th := maxi(int(roundf(float(crop.get_height()) * float(tw) / float(maxi(crop.get_width(), 1)))), 8)
+	if crop.get_width() != tw or crop.get_height() != th:
+		crop.resize(tw, th, Image.INTERPOLATE_LANCZOS)
+	return crop
+
+
+static func _nose_opaque_rect(img: Image) -> Rect2i:
+	var min_x := img.get_width()
+	var min_y := img.get_height()
+	var max_x := -1
+	var max_y := -1
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var lum := (c.r + c.g + c.b) / 3.0
+			if c.a < 0.42 or lum > NOSE_HALO_LUMINANCE_MAX:
+				continue
+			min_x = mini(min_x, x)
+			min_y = mini(min_y, y)
+			max_x = maxi(max_x, x)
+			max_y = maxi(max_y, y)
+	if max_x < 0:
+		return Rect2i()
+	return Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
+
+
+static func _erode_light_fringe(img: Image, passes: int) -> void:
+	for _i in passes:
+		var copy := img.duplicate()
+		var w := img.get_width()
+		var h := img.get_height()
+		for y in h:
+			for x in w:
+				var c: Color = copy.get_pixel(x, y)
+				if c.a < 0.05:
+					continue
+				if c.r > 0.62 and c.g > 0.62 and c.b > 0.62:
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+
+
+static func _texture_to_image(tex: Texture2D) -> Image:
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img != null and not img.is_empty():
+		return img
+	return null

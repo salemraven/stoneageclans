@@ -26,9 +26,10 @@ const EYE_LEFT_LOCAL_PX := Vector2(5.12, -179.43)
 const EYE_RIGHT_LOCAL_PX := Vector2(98.14, -184.33)
 const EYE_SCALE_MUL := 1.0
 const NOSE_TEXTURE_PATH := "res://assets/characters/Noses/nose2.png"
-const NOSE_LOCAL_PX := Vector2(63.87, -150.06)
-const NOSE_SCALE_MUL := 0.35
-const BROW_TEXTURE_PATH := "res://assets/characters/Brow/brow3.png"
+## Bridge pin (not sprite center) — matches tuner N handle after align fix.
+const NOSE_LOCAL_PX := Vector2(49.46, -193.22)
+const NOSE_SCALE_MUL := 0.7
+const BROW_TEXTURE_PATH := "res://assets/characters/Brow/brow4.png"
 const BROW_LOCAL_PX := Vector2(17.13, -173.5)
 const BROW_SCALE_MUL := 0.9
 ## Receipt 2026-12-17T05:03:32 — per-emotion mouth_tunes + eyes-edit copy for chat.

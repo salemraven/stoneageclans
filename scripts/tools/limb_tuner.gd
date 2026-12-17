@@ -71,6 +71,8 @@ const CharacterAnimationPresetStoreScript = preload(
 @onready var _weapon_size_spin: SpinBox = $UI/Panel/Margin/Scroll/VBox/TunerSection/WeaponSection/WeaponSizeRow/WeaponSizeSpin
 var _nose_picker_label: Label
 var _nose_catalog: PackedStringArray = PackedStringArray()
+var _nose_art_picker_label: Label
+var _nose_art_catalog: PackedStringArray = PackedStringArray()
 var _brow_size_slider: HSlider
 var _brow_size_spin: SpinBox
 var _syncing_brow_size_ui := false
@@ -312,6 +314,8 @@ func _finish_startup() -> void:
 		call_deferred("_begin_walk1_preview_session")
 	elif _wants_none_idle_play_startup() or _wants_none_idle_edit_startup():
 		call_deferred("_begin_none_idle_session")
+	elif _wants_nose_edit_startup():
+		call_deferred("_begin_nose_edit_session")
 	elif _wants_face_edit_startup() or _wants_eyes_edit_startup():
 		call_deferred("_begin_eyes_edit_session")
 	elif _wants_hair_edit_startup():
@@ -1329,6 +1333,12 @@ func _wants_hair_edit_startup() -> bool:
 	return "--hair-edit" in OS.get_cmdline_args()
 
 
+func _wants_nose_edit_startup() -> bool:
+	if "--nose-edit" in OS.get_cmdline_user_args():
+		return true
+	return "--nose-edit" in OS.get_cmdline_args()
+
+
 func _wants_eyes_edit_startup() -> bool:
 	if _wants_face_edit_startup():
 		return true
@@ -1455,6 +1465,7 @@ func _has_special_startup() -> bool:
 		or _wants_none_idle_play_startup()
 		or _wants_none_idle_edit_startup()
 		or _wants_hair_edit_startup()
+		or _wants_nose_edit_startup()
 		or _wants_eyes_edit_startup()
 		or _wants_clothing_edit_startup()
 		or 		_wants_club_windup_edit_startup()
@@ -2050,10 +2061,237 @@ func _begin_eyes_edit_session() -> void:
 		)
 
 
+func _begin_nose_edit_session() -> void:
+	_mode = AppMode.ASSEMBLE
+	_set_weapon(ResourceData.ResourceType.NONE, false)
+	_selected_category = AnimCatalog.CATEGORY_IDLE
+	_set_anim_mode(AnimMode.IDLE)
+	_anim_playing = false
+	_pose_index = 0
+	_sync_preview_playback()
+	if _rig:
+		_rig.reload_mannequin_from_layout()
+	_refresh_rig_from_preset()
+	if _rig:
+		_rig.clear_idle_pose_edit()
+	_update_ui()
+	if _weapon_section and _weapon_section.get_parent():
+		_weapon_section.get_parent().move_child(_weapon_section, 0)
+	_apply_nose_edit_view()
+	_sync_nose_handle_positions()
+	if _status_label:
+		_status_label.text = (
+			"Nose — drag the orange N · size slider · ← → swap preset id · Copy saves layout"
+		)
+
+
+func _apply_nose_edit_view() -> void:
+	if not _wants_nose_edit_startup() or _rig == null:
+		return
+	_hide_face_tune_arm_chrome()
+	if _nose_handle:
+		_nose_handle.visible = true
+		_nose_handle.set_draggable(true)
+	if _brow_handle:
+		_brow_handle.visible = false
+	if _rig.has_method("apply_preview_skin"):
+		_rig.apply_preview_skin(Color(0.72, 0.52, 0.38, 1.0))
+	if _weapon_section:
+		_weapon_section.visible = true
+	var header := _weapon_section.get_node_or_null("WeaponHeader") as CanvasItem if _weapon_section else null
+	var help := _weapon_section.get_node_or_null("WeaponHelp") as CanvasItem if _weapon_section else null
+	var rotation_row := _weapon_section.get_node_or_null("WeaponRotationRow") as CanvasItem if _weapon_section else null
+	_ensure_nose_art_picker()
+	_sync_nose_art_picker_label()
+	if header is Label:
+		header.visible = true
+		header.text = "Nose"
+	elif header:
+		header.visible = true
+	if help is Label:
+		help.visible = true
+		help.text = "Procedural > stroke per nose id. Drag N to move. Slider = nose_scale_mul fine-tune."
+	elif help:
+		help.visible = false
+	if rotation_row:
+		rotation_row.visible = false
+	var size_row := _weapon_section.get_node_or_null("WeaponSizeRow") as CanvasItem if _weapon_section else null
+	if size_row:
+		size_row.visible = true
+	var size_label := _weapon_section.get_node_or_null("WeaponSizeRow/WeaponSizeLabel") as Label if _weapon_section else null
+	if size_label:
+		size_label.text = "Nose size"
+	_syncing_weapon_size_ui = true
+	if _weapon_size_slider:
+		_weapon_size_slider.min_value = 0.25
+		_weapon_size_slider.max_value = 2.5
+		_weapon_size_slider.step = 0.05
+		_weapon_size_slider.value = _rig.nose_scale_fine_mul()
+	if _weapon_size_spin:
+		_weapon_size_spin.min_value = 0.25
+		_weapon_size_spin.max_value = 2.5
+		_weapon_size_spin.step = 0.05
+		_weapon_size_spin.value = _rig.nose_scale_fine_mul()
+	_syncing_weapon_size_ui = false
+	var brow_size_row := _weapon_section.get_node_or_null("BrowSizeRow") as CanvasItem if _weapon_section else null
+	if brow_size_row:
+		brow_size_row.visible = false
+
+
+func _hide_face_tune_arm_chrome() -> void:
+	if _rig == null:
+		return
+	for handle in [
+		_shoulder_handle,
+		_hand_handle,
+		_support_shoulder_handle,
+		_support_hand_handle,
+		_weapon_elbow_handle,
+		_support_elbow_handle,
+		_head_handle,
+		_hair_handle,
+		_spear_handle,
+		_spear_grip_2_handle,
+	]:
+		if handle:
+			handle.visible = false
+	if _eye_left_handle:
+		_eye_left_handle.visible = false
+		_eye_left_handle.set_draggable(false)
+	if _eye_right_handle:
+		_eye_right_handle.visible = false
+		_eye_right_handle.set_draggable(false)
+	if _rig.arm_controller:
+		_rig.arm_controller.visible = false
+		_rig.arm_controller.force_show_arms = false
+		_rig.arm_controller.enabled = false
+		_rig.arm_controller.set_process(false)
+	for arm_draw_name in ["Arm1Draw", "Arm2Draw"]:
+		var arm_draw := _rig.get_node_or_null(arm_draw_name) as CanvasItem
+		if arm_draw:
+			arm_draw.visible = false
+	if _rig.has_method("set_head_and_hair_visible"):
+		_rig.set_head_and_hair_visible(true)
+	if _rig.has_method("set_hair_layer_visible"):
+		_rig.set_hair_layer_visible(_rig.has_hair_layer())
+	if _rig.has_method("set_clothing_layer_visible"):
+		_rig.set_clothing_layer_visible(false)
+
+
+func _sync_nose_handle_positions() -> void:
+	if not _wants_nose_edit_startup() or _rig == null:
+		return
+	if _active_drag_handle != _nose_handle and _nose_handle and _rig.has_method("nose_global"):
+		_nose_handle.global_position = _rig.nose_global()
+
+
+func _ensure_nose_art_picker() -> void:
+	if _nose_art_picker_label != null or _weapon_section == null:
+		return
+	_nose_art_catalog = _load_nose_art_catalog()
+	var row := HBoxContainer.new()
+	row.name = "NoseArtPickerRow"
+	row.add_theme_constant_override("separation", 8)
+	var prev := Button.new()
+	prev.text = "←"
+	prev.custom_minimum_size = Vector2(48, 32)
+	prev.pressed.connect(_step_nose_art.bind(-1))
+	var next := Button.new()
+	next.text = "→"
+	next.custom_minimum_size = Vector2(48, 32)
+	next.pressed.connect(_step_nose_art.bind(1))
+	_nose_art_picker_label = Label.new()
+	_nose_art_picker_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_nose_art_picker_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_nose_art_picker_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(prev)
+	row.add_child(_nose_art_picker_label)
+	row.add_child(next)
+	_weapon_section.add_child(row)
+	_weapon_section.move_child(row, 1)
+
+
+func _load_nose_art_catalog() -> PackedStringArray:
+	var out := PackedStringArray()
+	for i in range(1, 15):
+		var path := "res://assets/characters/Noses/nose%d.png" % i
+		if FileAccess.file_exists(path):
+			out.append(path)
+	return out
+
+
+func _step_nose_art(delta: int) -> void:
+	if _rig == null or not _rig.has_method("set_nose_texture_path"):
+		return
+	if _nose_art_catalog.is_empty():
+		_nose_art_catalog = _load_nose_art_catalog()
+	if _nose_art_catalog.is_empty():
+		return
+	var current := ""
+	if _rig.has_method("nose_texture_path"):
+		current = _rig.nose_texture_path()
+	var idx := _nose_art_catalog_index(current)
+	if idx < 0:
+		idx = 0 if delta >= 0 else _nose_art_catalog.size() - 1
+	else:
+		idx = posmod(idx + delta, _nose_art_catalog.size())
+	_rig.set_nose_texture_path(_nose_art_catalog[idx])
+	_sync_nose_art_picker_label()
+	_sync_nose_handle_positions()
+	_mark_pose_dirty()
+	if _status_label:
+		_status_label.text = "Showing nose %d of %d (procedural shape for that id)." % [
+			idx + 1,
+			_nose_art_catalog.size(),
+		]
+
+
+func _sync_nose_art_picker_label() -> void:
+	if _nose_art_picker_label == null:
+		return
+	if _nose_art_catalog.is_empty():
+		_nose_art_catalog = _load_nose_art_catalog()
+	var current := ""
+	if _rig != null and _rig.has_method("nose_texture_path"):
+		current = _rig.nose_texture_path()
+	var idx := _nose_art_catalog_index(current)
+	var shown := idx + 1 if idx >= 0 else 1
+	var total := maxi(_nose_art_catalog.size(), 1)
+	_nose_art_picker_label.text = "nose %d of %d" % [shown, total]
+
+
+func _nose_art_catalog_index(current: String) -> int:
+	var want := current.get_file()
+	for i in _nose_art_catalog.size():
+		if _nose_art_catalog[i].get_file() == want:
+			return i
+	return -1
+
+
+func _try_nose_edit_keys(event: InputEvent) -> bool:
+	if not _wants_nose_edit_startup():
+		return false
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return false
+	var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	if key == KEY_LEFT:
+		_step_nose_art(-1)
+		return true
+	if key == KEY_RIGHT:
+		_step_nose_art(1)
+		return true
+	return false
+
+
 func _apply_eyes_edit_view() -> void:
 	if not _wants_eyes_edit_startup() or _rig == null:
 		return
-	_hide_eyes_edit_extras()
+	_hide_face_tune_arm_chrome()
+	if _nose_handle:
+		_nose_handle.visible = false
+	if _brow_handle:
+		_brow_handle.visible = true
+		_brow_handle.set_draggable(true)
 	if _rig.has_method("apply_preview_skin"):
 		_rig.apply_preview_skin(Color(0.72, 0.52, 0.38, 1.0))
 	if _weapon_section:
@@ -2089,7 +2327,7 @@ func _apply_eyes_edit_view() -> void:
 		size_row.visible = true
 	var size_label := _weapon_section.get_node_or_null("WeaponSizeRow/WeaponSizeLabel") as Label if _weapon_section else null
 	if size_label:
-		size_label.text = "Nose size"
+		size_label.text = "Brow size"
 	_syncing_weapon_size_ui = true
 	var nose_mul := _rig.nose_scale_mul() if _rig.has_method("nose_scale_mul") else 0.9
 	if _weapon_size_slider:
@@ -2526,6 +2764,8 @@ func _sync_eye_handle_positions() -> void:
 		_eye_left_handle.global_position = _rig.eye_left_global()
 	if _active_drag_handle != _eye_right_handle and _eye_right_handle:
 		_eye_right_handle.global_position = _rig.eye_right_global()
+	if _active_drag_handle != _brow_handle and _brow_handle and _rig.has_method("brow_global"):
+		_brow_handle.global_position = _rig.brow_global()
 	if _active_drag_handle != _nose_handle and _nose_handle and _rig.has_method("nose_global"):
 		_nose_handle.global_position = _rig.nose_global()
 	if _active_drag_handle != _mouth_handle and _mouth_handle and _rig.has_method("mouth_global"):
@@ -3599,6 +3839,9 @@ func _input(event: InputEvent) -> void:
 	## Side-panel clicks are for TabBar / sliders — skip world drag (see _unhandled_input).
 	if _pointer_event_hits_ui(event):
 		return
+	if _try_nose_edit_keys(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _try_face_edit_keys(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -3715,6 +3958,11 @@ func _input(event: InputEvent) -> void:
 func _pick_handle_at(global_pos: Vector2) -> LimbTunerHandle:
 	var best: LimbTunerHandle = null
 	var best_dist: float = INF
+	if _wants_nose_edit_startup():
+		if _rig != null and _nose_handle != null and _rig.has_method("nose_contains_global") and _rig.nose_contains_global(global_pos):
+			return _nose_handle
+		if _nose_handle != null and _nose_handle.visible:
+			return _nose_handle
 	if _wants_eyes_edit_startup():
 		if _rig != null and _mouth_handle != null and _rig.has_method("mouth_contains_global") and _rig.mouth_contains_global(global_pos):
 			return _mouth_handle
@@ -4209,7 +4457,7 @@ func _note_weapon_base_scale() -> void:
 
 
 func _apply_weapon_size_from_slider() -> void:
-	if _wants_eyes_edit_startup():
+	if _wants_nose_edit_startup():
 		if _rig and _weapon_size_slider and _rig.has_method("set_nose_scale_mul"):
 			_rig.set_nose_scale_mul(float(_weapon_size_slider.value))
 			_mark_pose_dirty()
@@ -4217,6 +4465,11 @@ func _apply_weapon_size_from_slider() -> void:
 			_status_label.text = "Nose size %.2f — Save Animation writes layout" % float(
 				_weapon_size_slider.value
 			)
+		return
+	if _wants_eyes_edit_startup():
+		if _rig and _weapon_size_slider and _rig.has_method("set_brow_scale_mul"):
+			_rig.set_brow_scale_mul(float(_weapon_size_slider.value))
+			_mark_pose_dirty()
 		return
 	if _wants_clothing_edit_startup():
 		if _rig and _weapon_size_slider:
@@ -4692,6 +4945,9 @@ func _sync_dominant_grip_stack(mode: AnimMode, walk_swing: bool = false, gather_
 
 
 func _process(delta: float) -> void:
+	if _wants_nose_edit_startup():
+		_apply_nose_edit_view()
+		_sync_nose_handle_positions()
 	if _wants_eyes_edit_startup():
 		_apply_eyes_edit_view()
 		_sync_eye_handle_positions()
@@ -7197,7 +7453,11 @@ func _on_copy_pressed() -> void:
 	var clipboard := AnimationReceiptScript.format_clipboard(receipt)
 	DisplayServer.clipboard_set(clipboard)
 	if _status_label:
-		if _wants_eyes_edit_startup():
+		if _wants_nose_edit_startup():
+			_status_label.text = (
+				"Copied nose placement and nose_scale_mul. Paste in chat and say: lock in this animation."
+			)
+		elif _wants_eyes_edit_startup():
 			_status_label.text = (
 				"Copied face layout (brow, nose, mouth, eyes). Paste in chat and say: lock in this animation."
 			)
@@ -7363,6 +7623,8 @@ func _update_ui() -> void:
 	_sync_weapon_rotation_spin_from_rig()
 	_hide_throw_spear_pins()
 	_apply_clothing_edit_view()
+	if _wants_nose_edit_startup():
+		_apply_nose_edit_view()
 	if _wants_eyes_edit_startup():
 		_apply_eyes_edit_view()
 	_update_pose_row_ui()

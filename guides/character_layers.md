@@ -95,11 +95,11 @@ Fixed stack (see [animation_tuner.md § Draw order](animation_tuner.md)):
 
 ### Shipped face (2026-10-17)
 
-On `HeadPivot`, back to front: **head, nose, brow, hair, eyes, hat**. Eyes stay above hair and brows so the blink stays readable. Nose and brow use the skin tint. The eye white stays white. Only the pupil is tinted.
+On `HeadPivot`, back to front: **head, nose, brow, hair, eyes, hat**. Eyes stay above hair and brows so the blink stays readable. Nose and brow use the skin tint. Procedural nose is ink line art from `guides/nose_line_reference.png` (dark gray in the texture × skin). The eye white stays white. Only the pupil is tinted.
 
 | Part | Art | Locked place (head pixels, east-facing) |
 |------|-----|------------------------------------------|
-| Nose | `assets/characters/Noses/nose1.png`–`nose14.png` | `(19.81, -147.61)`, scale `0.9` |
+| Nose | Procedural raster per `nose` gene id `1`–`14` (paths like `nose2.png` select the id; not drawn from PNG) | `(51.63, -162.61)` centered under eyes, fine-tune `nose_scale_mul` `0.7`, draw width × `NOSE_DRAW_SIZE_MUL` (3.5) |
 | Brow | `assets/characters/Brow/brow1.png`–`brow12.png` | `(17.13, -173.5)`, scale `0.9` |
 | Eyes | Generated white oval + pupil | Left `(5.12, -179.43)`, right `(98.14, -184.33)` |
 

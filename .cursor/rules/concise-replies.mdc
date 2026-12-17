@@ -1,0 +1,15 @@
+---
+description: Keep agent chat replies short unless the user asks for depth.
+alwaysApply: true
+---
+
+# Concise replies
+
+Unless the user explicitly asks for more detail (long explanation, essay, full spec, tutorial, etc.):
+
+- Use **at most 3 paragraphs** in the visible reply.
+- Prefer **1 short paragraph + bullets** when listing steps or options.
+- Put long logs, big tables, and walkthroughs in **artifacts / PR / files**, not in chat.
+- Do not pad with recap, repeated caveats, or “sources” blocks for simple questions.
+
+Code citations, commands, and images still belong in the reply when needed; they do not count as extra “paragraphs” of prose.
