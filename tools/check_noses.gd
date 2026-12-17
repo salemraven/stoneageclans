@@ -29,13 +29,30 @@ func _export_column_crops() -> bool:
 		var crop := _ink_crop(ref, r)
 		crop.save_png(OUT_DIR + "/crop_col%d.png" % (col + 1))
 		var specks := _left_specks(crop)
-		var line := "col%d box=%s ink=%d left_specks=%d" % [col + 1, r, _ink_n(crop), specks]
+		var max_x := _ink_max_x(crop)
+		var raw_tip_margin := r.size.x - 1 - max_x
+		var tip_margin := ProceduralNose.tip_margin_right_px(str(col + 1))
+		var line := "col%d box=%s ink=%d left_specks=%d raw_tip_r=%d tex_tip_r=%d" % [
+			col + 1, r, _ink_n(crop), specks, raw_tip_margin, tip_margin
+		]
 		if specks > 2:
 			push_error(line + " BLEED?")
+			pass_all = false
+		elif not ProceduralNose.tip_margin_ok(str(col + 1)):
+			push_error(line + " TIP_CLIP?")
 			pass_all = false
 		else:
 			print(line + " ok")
 	return pass_all
+
+
+func _ink_max_x(img: Image) -> int:
+	var max_x := -1
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.2:
+				max_x = maxi(max_x, x)
+	return max_x
 
 
 func _export_ref_vs_sampled() -> bool:

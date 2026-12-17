@@ -9,6 +9,11 @@ const STROKE_RGB := Color(0.50, 0.45, 0.40, 1.0)
 const REF_PATH := "res://guides/nose_line_reference.png"
 const PLACEMENT_BIAS_X := 6.0
 const INK_THICKEN_RADIUS := 1
+## East-facing profile: tip is +X; keep ink away from texture right edge and from crop right when slicing.
+const TIP_MARGIN_TEXTURE_PX := 6
+const TIP_MARGIN_CROP_PX := 2
+const CANVAS_EDGE_MARGIN := 6.0
+const TIP_ANCHOR_MARGIN_RIGHT := 7.0
 
 const _GEN_STYLE_TO_ART := {
 	"gen_stocky": "1",
@@ -24,10 +29,10 @@ static var _ref_columns: int = 5
 ## Non-overlapping columns on guides/nose_line_reference.png (505×127). Previous rects overlapped
 ## (e.g. col2 started at 98 while col1 ended at 104), which pulled the next nose into the slice.
 const _REF_CROP_RECTS: Array[Rect2i] = [
-	Rect2i(36, 21, 70, 90),
+	Rect2i(36, 21, 71, 90),
 	Rect2i(108, 21, 90, 88),
 	Rect2i(198, 21, 109, 90),
-	Rect2i(308, 21, 89, 90),
+	Rect2i(308, 21, 90, 90),
 	Rect2i(399, 21, 90, 90),
 ]
 
@@ -49,7 +54,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v15:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v17:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -119,13 +124,21 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 			var src: Color = _ref_sheet.get_pixel(region.position.x + cx, region.position.y + cy)
 			if _is_ink(src):
 				crop.set_pixel(cx, cy, _ink_to_stroke(src))
-	crop = _trim_to_ink_bounds(crop, 2)
+	crop = _trim_to_ink_bounds_asymmetric(crop, 2, TIP_MARGIN_CROP_PX, 2)
+	var span_before := _ink_span_px(crop)
 	if idx == 13:
 		_prune_nose13_extraneous_left(crop)
 	_prune_neighbor_bleed_left(crop)
-	_prune_detached_left_margin(crop, 0.18)
+	if idx > 5:
+		_prune_detached_left_margin(crop, 0.18)
 	_drop_left_edge_specks(crop)
-	crop = _trim_to_ink_bounds(crop, 4)
+	crop = _trim_to_ink_bounds_asymmetric(crop, 2, TIP_MARGIN_CROP_PX + 2, 4)
+	var span_after := _ink_span_px(crop)
+	if span_after.y - span_after.x < int(float(span_before.y - span_before.x) * 0.88):
+		push_warning(
+			"ProceduralNose col %d ink span narrowed %d -> %d (check tip)"
+			% [col, span_before.y - span_before.x, span_after.y - span_after.x]
+		)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
 
 	# Reference crops point toward +X; bridge sits on upper-left ink in each crop.
@@ -245,6 +258,9 @@ static func _prune_neighbor_bleed_left(img: Image) -> void:
 				img.set_pixel(pt.x, pt.y, Color(0, 0, 0, 0))
 			continue
 		# Disconnected sliver entirely left of the bridge (neighbor column bleed), not a nostril wing.
+		var on_tip_side := int(c["min_x"]) >= int(main["max_x"]) - 4
+		if on_tip_side:
+			continue
 		var left_sliver := int(c["max_x"]) < main_min_x + 2 and int(c["min_y"]) < main_max_y - 12
 		var not_bottom_tick := int(c["max_y"]) < int(float(img.get_height()) * 0.72)
 		if left_sliver and not_bottom_tick and float(c["mass"]) < float(main["mass"]) * 0.35:
@@ -379,7 +395,7 @@ static func _bridge_point_in_crop(crop: Image) -> Vector2:
 static func _fit_to_canvas(crop: Image, scale_mul: Vector2) -> Dictionary:
 	var out := Image.create(TEX_W, TEX_H, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0, 0, 0, 0))
-	var margin := 6.0
+	var margin := CANVAS_EDGE_MARGIN
 	var avail := Vector2(float(TEX_W) - margin * 2.0, float(TEX_H) - margin * 2.0)
 	var cw := float(crop.get_width())
 	var ch := float(crop.get_height())
@@ -388,7 +404,8 @@ static func _fit_to_canvas(crop: Image, scale_mul: Vector2) -> Dictionary:
 	var dst_h := maxi(int(roundf(ch * fit * scale_mul.y)), 1)
 	var resized := crop.duplicate()
 	resized.resize(dst_w, dst_h, Image.INTERPOLATE_NEAREST)
-	var ox := int((TEX_W - dst_w) / 2)
+	var ox := int(roundf(float(TEX_W) - TIP_ANCHOR_MARGIN_RIGHT - float(dst_w)))
+	ox = clampi(ox, int(CANVAS_EDGE_MARGIN), maxi(int(CANVAS_EDGE_MARGIN), int(TEX_W - CANVAS_EDGE_MARGIN) - dst_w))
 	var oy := int((TEX_H - dst_h) / 2)
 	for y in dst_h:
 		for x in dst_w:
@@ -401,6 +418,64 @@ static func _fit_to_canvas(crop: Image, scale_mul: Vector2) -> Dictionary:
 		"offset": Vector2(float(ox), float(oy)),
 		"dst_size": Vector2(float(dst_w), float(dst_h)),
 	}
+
+
+static func tip_margin_right_px(art_id: String) -> int:
+	var tex := texture_for_art_id(art_id)
+	var img := tex.get_image() if tex != null else null
+	if img == null or img.is_empty():
+		return -1
+	var max_x := _ink_max_x(img)
+	if max_x < 0:
+		return -1
+	return img.get_width() - 1 - max_x
+
+
+static func tip_margin_ok(art_id: String) -> bool:
+	return tip_margin_right_px(art_id) >= TIP_MARGIN_TEXTURE_PX
+
+
+static func _ink_max_x(img: Image) -> int:
+	var span := _ink_span_px(img)
+	return span.y if span.x >= 0 else -1
+
+
+static func _ink_span_px(img: Image) -> Vector2i:
+	var min_x := img.get_width()
+	var max_x := -1
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a < 0.12:
+				continue
+			min_x = mini(min_x, x)
+			max_x = maxi(max_x, x)
+	if max_x < min_x:
+		return Vector2i(-1, -1)
+	return Vector2i(min_x, max_x)
+
+
+static func _trim_to_ink_bounds_asymmetric(img: Image, pad_left: int, pad_right: int, pad_y: int) -> Image:
+	var w := img.get_width()
+	var h := img.get_height()
+	var min_x := w
+	var max_x := 0
+	var min_y := h
+	var max_y := 0
+	for y in h:
+		for x in w:
+			if img.get_pixel(x, y).a < 0.10:
+				continue
+			min_x = mini(min_x, x)
+			max_x = maxi(max_x, x)
+			min_y = mini(min_y, y)
+			max_y = maxi(max_y, y)
+	if max_x < min_x:
+		return img
+	min_x = maxi(0, min_x - pad_left)
+	max_x = mini(w - 1, max_x + pad_right)
+	min_y = maxi(0, min_y - pad_y)
+	max_y = mini(h - 1, max_y + pad_y)
+	return img.get_region(Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
 
 
 static func _ink_width_px(img: Image) -> float:

@@ -9,11 +9,11 @@ func _init() -> void:
 	ok = _check_nose_columns() and ok
 	ok = _check_nose_samples() and ok
 	ok = _check_mouth_samples() and ok
-	if ok:
-		print("VALIDATE_NOSE_MOUTH_PASS")
-		quit(0)
-	push_error("VALIDATE_NOSE_MOUTH_FAIL")
-	quit(1)
+	if not ok:
+		push_error("VALIDATE_NOSE_MOUTH_FAIL")
+		quit(1)
+	print("VALIDATE_NOSE_MOUTH_PASS")
+	quit(0)
 
 
 func _check_nose_columns() -> bool:
@@ -49,6 +49,12 @@ func _check_nose_samples() -> bool:
 		var n := _ink_pixel_count(img)
 		if n < 25:
 			push_error("nose %s sampled almost empty (%d)" % [sid, n])
+			pass_all = false
+		if not ProceduralNose.tip_margin_ok(sid):
+			push_error(
+				"nose %s tip margin %d < %d"
+				% [sid, ProceduralNose.tip_margin_right_px(sid), ProceduralNose.TIP_MARGIN_TEXTURE_PX]
+			)
 			pass_all = false
 	return pass_all
 
