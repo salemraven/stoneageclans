@@ -60,6 +60,23 @@ var raid_home_stall_sec: float = 120.0
 var raid_approach_throws: int = 2
 var raid_return_dist_mult: float = 1.6
 var raid_return_speed_mult: float = 0.7
+## Odds gate (playtest knobs — see bible/raid.md).
+var raid_odds_min_score: float = 0.45
+var raid_odds_win_weight: float = 0.55
+var raid_odds_distance_weight: float = 0.30
+var raid_odds_opportunity_weight: float = 0.15
+var raid_odds_far_px: float = 2500.0
+var raid_odds_win_hard_min: float = 0.55
+var raid_odds_win_full_ratio: float = 1.5
+var raid_odds_feud_tip: float = 0.12
+var raid_odds_shame_meet_factor: float = 0.65
+var raid_odds_low_morale: float = 30.0
+var raid_feud_shame_morale: float = -15.0
+var raid_feud_embolden_morale: float = 10.0
+## Bravery → aggression / volunteer filter (locks §4).
+var raid_bravery_bold_min: float = 0.55
+var raid_bravery_timid_max: float = 0.40
+var raid_bravery_leader_weight: float = 2.0
 
 
 func _ready() -> void:
@@ -164,6 +181,21 @@ func get_raid_tune_snapshot() -> Dictionary:
 		"raid_approach_throws": maxi(raid_approach_throws, 1),
 		"raid_return_dist_mult": maxf(raid_return_dist_mult, 1.0),
 		"raid_return_speed_mult": clampf(raid_return_speed_mult, 0.2, 1.0),
+		"raid_odds_min_score": raid_odds_min_score,
+		"raid_odds_win_weight": raid_odds_win_weight,
+		"raid_odds_distance_weight": raid_odds_distance_weight,
+		"raid_odds_opportunity_weight": raid_odds_opportunity_weight,
+		"raid_odds_far_px": maxf(raid_odds_far_px, 1.0),
+		"raid_odds_win_hard_min": maxf(raid_odds_win_hard_min, 0.05),
+		"raid_odds_win_full_ratio": maxf(raid_odds_win_full_ratio, 0.1),
+		"raid_odds_feud_tip": maxf(raid_odds_feud_tip, 0.0),
+		"raid_odds_shame_meet_factor": clampf(raid_odds_shame_meet_factor, 0.1, 1.0),
+		"raid_odds_low_morale": raid_odds_low_morale,
+		"raid_feud_shame_morale": raid_feud_shame_morale,
+		"raid_feud_embolden_morale": raid_feud_embolden_morale,
+		"raid_bravery_bold_min": clampf(raid_bravery_bold_min, 0.0, 1.0),
+		"raid_bravery_timid_max": clampf(raid_bravery_timid_max, 0.0, 1.0),
+		"raid_bravery_leader_weight": maxf(raid_bravery_leader_weight, 1.0),
 	}
 
 

@@ -21,7 +21,7 @@ An **offensive clan action**: fighters leave home, march to a **neighbor’s** c
 ## From the bible (today’s code)
 
 - Needs about **6 living fighters**; smaller clans hunt instead (`too_few`).
-- **Hard stops:** outnumbered by every neighbor, under attack, hunt still out, 60s cooldown since last raid ended, no prize, etc.
+- **Hard stops:** bad odds (no neighbor passes the odds gate), under attack, hunt still out, 60s cooldown since last raid ended, no prize, etc.
 - **Clan morale under 30** can call off an active raid (ties to planned [Morale bar (ClanBrain)](morale-bar-clan.md)).
 - Player war party: **War Horn** + ordered followers = big marching band (see [War Horn](war-horn.md)).
 
