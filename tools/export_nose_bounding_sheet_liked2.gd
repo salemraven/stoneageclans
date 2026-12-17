@@ -13,6 +13,8 @@ const GRID_COLS := 5
 const GRID_ROWS := 4
 const NOSE_COUNT := 20
 const BOX_PAD := ProceduralNose.INK_BOUNDS_PAD_MAX
+## Ignore pencil specks near cell edge (neighbor bleed on the 5×4 scan).
+const INK_RADIUS_FRAC := 0.44
 const _GLYPH_5X7: Dictionary = {
 	0: [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
 	1: [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
@@ -77,25 +79,33 @@ func _init() -> void:
 
 
 func _blit_cell(dst: Image, src: Image, cell: Rect2i, ox: int, oy: int, tile: int) -> Dictionary:
-	var crop := src.get_region(cell)
-	var sc := minf(float(tile - 12) / float(maxi(crop.get_width(), 1)), float(tile - 12) / float(maxi(crop.get_height(), 1)))
-	var w := maxi(int(crop.get_width() * sc), 1)
-	var h := maxi(int(crop.get_height() * sc), 1)
-	crop.resize(w, h, Image.INTERPOLATE_NEAREST)
-	var bx := ox + int((tile - w) / 2)
-	var by := oy + int((tile - h) / 2)
-	var min_x := bx + w
+	## Same as family sheet: cream tile + stroke pixels only; bounds from drawn ink.
+	var cw := cell.size.x
+	var ch := cell.size.y
+	var ccx := float(cw) * 0.5
+	var ccy := float(ch) * 0.5
+	var rad := INK_RADIUS_FRAC * float(mini(cw, ch))
+	var sc := minf(float(tile - 12) / float(maxi(cw, 1)), float(tile - 12) / float(maxi(ch, 1)))
+	var bw := maxi(int(float(cw) * sc), 1)
+	var bh := maxi(int(float(ch) * sc), 1)
+	var bx := ox + int((tile - bw) / 2)
+	var by := oy + int((tile - bh) / 2)
+	var min_x := bx + bw
 	var max_x := bx
-	var min_y := by + h
+	var min_y := by + bh
 	var max_y := by
-	for py in h:
-		for px in w:
-			var c := crop.get_pixel(px, py)
-			var px_dst := bx + px
-			var py_dst := by + py
-			dst.set_pixel(px_dst, py_dst, c)
+	for ly in ch:
+		for lx in cw:
+			var dx_local := float(lx) - ccx
+			var dy_local := float(ly) - ccy
+			if dx_local * dx_local + dy_local * dy_local > rad * rad:
+				continue
+			var c := src.get_pixel(cell.position.x + lx, cell.position.y + ly)
 			if not ProceduralNose._is_liked_board_stroke(c):
 				continue
+			var px_dst := bx + int(float(lx) * sc)
+			var py_dst := by + int(float(ly) * sc)
+			dst.set_pixel(px_dst, py_dst, c)
 			min_x = mini(min_x, px_dst)
 			max_x = maxi(max_x, px_dst)
 			min_y = mini(min_y, py_dst)
