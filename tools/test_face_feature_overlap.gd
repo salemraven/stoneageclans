@@ -24,13 +24,25 @@ func _init() -> void:
 		angry_mouth_sc,
 		mouth_tex
 	)
-	var gap_after: float = adj.get("gap_after", 0.0)
-	if gap_after < FaceFeatureOverlap.MIN_GAP_HEAD_PX - 0.01:
-		push_error("overlap guard failed: gap_after=%.2f" % gap_after)
+	# Tuned layout at 1.0 genes should not be shoved apart.
+	if adj.get("mouth_nudge_y", 0.0) > 0.01 or adj.get("scale_factor", 1.0) < 0.999:
+		push_error("guard moved tuned layout nudge=%s scale=%s" % [adj.get("mouth_nudge_y"), adj.get("scale_factor")])
 		quit(1)
-	print("FACE_FEATURE_OVERLAP_PASS gap_after=%.2f scale_factor=%.3f nudge=%.1f" % [
-		gap_after, adj.get("scale_factor", 1.0), adj.get("mouth_nudge_y", 0.0)
-	])
+	# Synthetic overlap must be corrected.
+	var bad := FaceFeatureOverlap.resolve(
+		layout.nose_local_px,
+		align,
+		nose_sc,
+		nose_tex,
+		layout.get_mouth_local_for_emotion("angry") + Vector2(0, -40),
+		angry_mouth_sc,
+		mouth_tex
+	)
+	var gap_after: float = bad.get("gap_after", -99.0)
+	if gap_after < 0.0:
+		push_error("overlap guard failed synthetic: gap_after=%.2f" % gap_after)
+		quit(1)
+	print("FACE_FEATURE_OVERLAP_PASS tuned_ok synthetic_gap=%.2f" % gap_after)
 	quit(0)
 
 

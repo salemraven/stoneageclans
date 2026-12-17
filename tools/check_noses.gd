@@ -40,19 +40,38 @@ func _export_column_crops() -> bool:
 
 func _export_ref_vs_sampled() -> bool:
 	var ref := Image.load_from_file(ProjectSettings.globalize_path(REF))
-	var h := 100
-	var w := 5 * 140
-	var out := Image.create(w, h * 2, false, Image.FORMAT_RGBA8)
-	out.fill(Color(0.12, 0.11, 0.10, 1))
+	var out := Image.create(520, 150, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.92, 0.9, 0.88, 1))
+	var strip := ref.duplicate()
+	strip.resize(505, 56, Image.INTERPOLATE_BILINEAR)
+	for y in 56:
+		for x in 505:
+			out.set_pixel(x, y + 4, strip.get_pixel(x, y))
 	for i in 5:
-		var col := i
-		var r: Rect2i = ProceduralNose._REF_CROP_RECTS[col]
-		var raw := _ink_crop(ref, r)
 		var sampled := ProceduralNose.texture_for_art_id(str(i + 1)).get_image()
-		_blit_fit(out, raw, Vector2i(i * 140 + 8, 8), 120)
-		_blit_fit(out, sampled, Vector2i(i * 140 + 8, h + 8), 120)
+		_blit_center(out, sampled, Vector2i(52 + i * 100, 115), 44)
 	out.save_png(OUT_DIR + "/ref_vs_sampled.png")
 	return true
+
+
+func _blit_center(dst: Image, src: Image, c: Vector2i, max_s: int) -> void:
+	var s := src.duplicate()
+	var sc := minf(float(max_s) / float(maxi(s.get_width(), 1)), float(max_s) / float(maxi(s.get_height(), 1)))
+	var w := maxi(int(roundf(float(s.get_width()) * sc)), 1)
+	var h := maxi(int(roundf(float(s.get_height()) * sc)), 1)
+	s.resize(w, h, Image.INTERPOLATE_NEAREST)
+	var ox := c.x - w / 2
+	var oy := c.y - h / 2
+	for y in h:
+		for x in w:
+			var cpx: Color = s.get_pixel(x, y)
+			if cpx.a < 0.08:
+				continue
+			var dx := ox + x
+			var dy := oy + y
+			if dx < 0 or dy < 0 or dx >= dst.get_width() or dy >= dst.get_height():
+				continue
+			dst.set_pixel(dx, dy, Color(0.12, 0.1, 0.09, 1.0))
 
 
 func _export_five_on_tan() -> bool:

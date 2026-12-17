@@ -49,7 +49,7 @@ static func art_id_from_texture_path(path: String) -> String:
 
 static func texture_for_art_id(art_id: String) -> Texture2D:
 	var spec := _spec_for_art_id(art_id)
-	var key := "refsample:v13:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
+	var key := "refsample:v15:%s:%.3f:%.3f" % [art_id, spec["len_mul"], spec["width_mul"]]
 	if _cache.has(key):
 		return _cache[key]
 	var built := _build_from_reference(spec)
@@ -85,9 +85,12 @@ static func _spec_for_art_id(art_id: String) -> Dictionary:
 	if art_id.is_valid_int():
 		idx = clampi(int(art_id), 1, 14)
 	var col := (idx - 1) % _ref_columns
-	var t := float(idx - 1) / 13.0
-	var lm := lerpf(0.97, 1.05, t)
-	var wm := lerpf(0.98, 1.04, t)
+	var lm := 1.0
+	var wm := 1.0
+	if idx > 5:
+		var t := float(idx - 6) / 8.0
+		lm = lerpf(0.98, 1.04, t)
+		wm = lerpf(0.98, 1.03, t)
 	return {"column": col, "len_mul": lm, "width_mul": wm, "idx": idx}
 
 
@@ -120,6 +123,7 @@ static func _build_from_reference(spec: Dictionary) -> Dictionary:
 	if idx == 13:
 		_prune_nose13_extraneous_left(crop)
 	_prune_neighbor_bleed_left(crop)
+	_prune_detached_left_margin(crop, 0.18)
 	_drop_left_edge_specks(crop)
 	crop = _trim_to_ink_bounds(crop, 4)
 	_thicken_ink(crop, INK_THICKEN_RADIUS)
@@ -383,7 +387,7 @@ static func _fit_to_canvas(crop: Image, scale_mul: Vector2) -> Dictionary:
 	var dst_w := maxi(int(roundf(cw * fit * scale_mul.x)), 1)
 	var dst_h := maxi(int(roundf(ch * fit * scale_mul.y)), 1)
 	var resized := crop.duplicate()
-	resized.resize(dst_w, dst_h, Image.INTERPOLATE_BILINEAR)
+	resized.resize(dst_w, dst_h, Image.INTERPOLATE_NEAREST)
 	var ox := int((TEX_W - dst_w) / 2)
 	var oy := int((TEX_H - dst_h) / 2)
 	for y in dst_h:

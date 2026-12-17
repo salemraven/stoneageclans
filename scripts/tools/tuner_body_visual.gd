@@ -1130,7 +1130,7 @@ func _build_nose_layer() -> void:
 	_nose_sprite = Sprite2D.new()
 	_nose_sprite.name = "Nose"
 	_nose_sprite.texture = tex
-	_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_nose_sprite.centered = true
 	_head_pivot.add_child(_nose_sprite)
 	_cache_nose_hit_box()

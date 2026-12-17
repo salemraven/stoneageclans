@@ -4,8 +4,9 @@ class_name FaceFeatureOverlap
 ## Keeps nose ink above mouth ink in head-local space when genetics or emotion scales grow features.
 ## Layout pins from the tuner stay the source of truth; runtime only nudges mouth down and/or shrinks draw scale.
 
-const MIN_GAP_HEAD_PX := 8.0
-const MAX_MOUTH_NUDGE_Y := 32.0
+## Only fix when ink overlaps (negative gap). Tuner can place features close.
+const MIN_GAP_AFTER_FIX_PX := 6.0
+const MAX_MOUTH_NUDGE_Y := 14.0
 const MIN_DRAW_SCALE_FACTOR := 0.70
 
 
@@ -44,7 +45,7 @@ static func resolve(
 
 	var mouth_nudge_y := 0.0
 	var scale_factor := 1.0
-	if gap >= MIN_GAP_HEAD_PX:
+	if gap >= 0.0:
 		return {
 			"mouth_nudge_y": 0.0,
 			"scale_factor": 1.0,
@@ -52,17 +53,17 @@ static func resolve(
 			"gap_after": gap,
 		}
 
-	var deficit := MIN_GAP_HEAD_PX - gap
+	var deficit := MIN_GAP_AFTER_FIX_PX - gap
 	mouth_nudge_y = minf(deficit, MAX_MOUTH_NUDGE_Y)
 	mouth_draw.y += mouth_nudge_y
 	mouth_top = mouth_draw.y + mouth_bounds.position.y * ms
 	gap = mouth_top - nose_bottom
 
-	if gap < MIN_GAP_HEAD_PX:
+	if gap < MIN_GAP_AFTER_FIX_PX:
 		for _i in 12:
-			if gap >= MIN_GAP_HEAD_PX:
+			if gap >= MIN_GAP_AFTER_FIX_PX:
 				break
-			var need := MIN_GAP_HEAD_PX - gap
+			var need := MIN_GAP_AFTER_FIX_PX - gap
 			var mouth_span := mouth_bounds.size.y * ms
 			var nose_span := nose_bounds.size.y * ns
 			var combined := maxf(mouth_span + nose_span, 1.0)
