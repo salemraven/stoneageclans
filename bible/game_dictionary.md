@@ -48,7 +48,7 @@ Canonical vocabulary for **Stone Age Clans**. Use these definitions in UI, desig
 |------|------------|
 | **Follow** | Order/movement for **clansmen** (ordered follow, party formations, player-led squads). In RTS UI this is a **stance** (`command_context.mode`), not the FSM state name `party`. |
 | **Herd** | Escort / influence for **herdables** (women, sheep, goats, etc.) — **not** clansman party follow. Uses **HerdInfluenceArea**, tethered follow, steal rules. **Enemy wild NPCs are not herdable.** Once a herdable is **claimed** by a clan, it is still **herded** with the same mechanics when moving; “herd” is the verb/system for those NPC types, not for cavemen. |
-| **Party** | **Clansmen** under **ordered follow** with stances **Follow / Guard / Attack** — shared formations (`FormationUtils`, `formation_slots` on player or NPC leader). Matches FSM state **`party`**. |
+| **Party** | **Clansmen** under **ordered follow** with stances **Follow / Guard / Attack**, or a hunt, or a raid — shared formations (`FormationUtils`, `formation_slots` on player or NPC leader). A man in a party does not pick up a wild woman, sheep, or goat. The raid prize is still taken. Matches FSM state **`party`**. |
 | **Ordered follow** | Clansmen (or player-led selection) locked into party command: `follow_is_ordered` + **`command_context`** (`mode`, commander, agro/chase tuning). **Unbreakable** by normal herd steal on wild herdables; cleared by **Break** or leash. |
 | **command_context** | Dictionary on ordered clansmen: `mode` (FOLLOW / GUARD / ATTACK), tuning, `commander_id`, `issued_at_time`. Player path: `main.gd`; NPC leader path: **`PartyCommandUtils`**. |
 | **formation_slots** | Leader **meta** (player or male NPC): slot positions / steer targets for each follower. Player: `main._update_formation_slots`; NPC leader: **`FormationUtils.publish_slots_for_npc_leader`**. |
@@ -56,7 +56,7 @@ Canonical vocabulary for **Stone Age Clans**. Use these definitions in UI, desig
 | **Break** | **B**, and a choice on every party submenu: dismiss ordered follow; walk **home**; end the call. Splitting a party pile first is scrap. [party_ui.md](party_ui.md). |
 | **War Horn** | **H**: rally. **Today** ~1500 px; Hunt **H** = abort. **Planned:** the same call, with a horn animation and a sound around the leader, then a circle for Follow, Raid, or Hunt. [party_ui.md](party_ui.md). |
 | **Party UI** | Not built. **H** calls the clansmen in and opens **Follow / Raid / Hunt**. A second menu picks that party’s modes and always includes **Break**. The dock and the pile are scrap. [party_ui.md](party_ui.md). |
-| **Stance** | **Follow**, **Guard**, **Attack**, plus the hunt shapes. Sets walk speed and when **`agro_meter`** breaks formation. **Guard** while moving = ring around leader; **not** the same as static **defend** on the claim border. [rts.md](rts.md) §4.3. |
+| **Stance** | **Follow**, **Guard**, **Attack**, plus the hunt shapes. Sets walk speed and the shape. The meter decides the charge and the run. **Guard** while moving = ring around leader; **not** the same as static **defend** on the claim border. [rts.md](rts.md) §4.3. |
 | **RTS_CONFIG** | `scripts/config/rts_formation_config.gd` — rally radius, horn cooldown, leash, catch-up multiplier, snapshot interval, stance numbers. |
 
 ### Herding targets (types)
@@ -98,13 +98,13 @@ Canon glossary: [fight_or_flight.md](fight_or_flight.md).
 
 | Term | Definition |
 |------|------------|
-| **Fight or flight** | Combat: one **meter** — **fight at full**, **flight at empty**; Bravery, health, perks tune fill/drain. Standoff + orders. [fight_or_flight.md](fight_or_flight.md). Code may still use **`agro_meter`** + morale until merged. |
+| **Fight or flight** | One meter, `agro_meter`. Full is the charge. Empty, and a living foe is the target, is the run. No foe, empty is calm. The middle stays on the order. Bravery changes how fast it fills or drains. [fight_or_flight.md](fight_or_flight.md). |
 | **Fight** | Player word: meter **full** and attacking, **red `!!!`**. |
 | **Flight** | Player word: meter **empty**, **yellow `!!`**, flee / break. |
 | **AOP** | **Area of Perception** — how far an NPC **senses** others (design); implemented by **`PerceptionArea`**. |
 | **AOA** | **Area of Agro** — inner zone inside AOP; hostiles here pump **`agro_meter`**. |
 | **PerceptionArea** | **Area2D** on NPC implementing AOP: tracks bodies, feeds AOA, combat targeting, herd detection, proximity events. |
-| **agro_meter** | Technical 0–100 fill toward **Fight**. Enter/leave combat thresholds in **NPCConfig** / **CombatTick** (often 70/60). Not the same word as player **Fight**. |
+| **agro_meter** | The one fight-or-flight meter, 0–100. 0 is calm, or a run when a foe is the target. 100 is the charge. The middle stays on the order. Not the player word **Fight**, and not the RTS HUD mode **Agro**. |
 | **agro_state** | FSM for defend / herd recover — technical name, not player **Fight**. |
 | **Herd steal** | Pulling another clan’s **herdable** via herding contest. **Same-clan** herders can’t steal from each other; **cross-clan** allowed. Blocked while target’s herder has **`follow_is_ordered`**. |
 | **EnemiesInClaim** | Land-claim **Area2D** that detects intruders for **defender** logic (event-driven border threat). |

@@ -28,12 +28,15 @@ const HIDE_STYLE_OPAQUE_W := [2291.0, 1892.0, 1826.0, 1885.0]
 const HIDE3_CLOTHING_STYLE := 2
 const BODY_OPAQUE_WIDTH := 343.0
 const HIDE_CLOTHING_PATH := "res://assets/character_cards/clothing/hide.png"
-## Draw order on the head: nose, brow, hair, then eyes. Eyes stay readable on top.
+## Draw order on the head: nose, brow, mouth, hair, then eyes. Eyes stay readable on top.
 const EYE_DRAW_Z_INDEX := 4
 const NOSE_DRAW_Z_INDEX := 1
 const BROW_DRAW_Z_INDEX := 2
+const MOUTH_DRAW_Z_INDEX := 3
 const HAIR_FRONT_Z_INDEX := 3
 const HAT_DRAW_Z_INDEX := 5
+const MOUTH_PATH_FMT := "res://assets/characters/mouths_emotion/%s.png"
+const MOUTH_EMOTIONS: PackedStringArray = ["angry", "fear", "neutral", "sad", "happy"]
 ## Source oval is drawn big so it stays smooth when the pawn is zoomed.
 const EYE_DOT_TEX_PX := 64
 ## Width of that oval texture on a normal 56px-tall pawn, before eye_scale_mul.
@@ -56,10 +59,15 @@ var _hair_sprite: Sprite2D
 var _eye_left_sprite: Sprite2D
 var _eye_right_sprite: Sprite2D
 var _nose_sprite: Sprite2D
+## Legacy: white-mask ink tint. Liked-sheet noses use grey-144 + skin (leave false).
+var _procedural_nose_ink: bool = false
 ## Opaque pixels of the current nose, in sprite-local space. Used for click tests.
 var _nose_hit_box := Rect2()
 var _brow_sprite: Sprite2D
 var _brow_hit_box := Rect2()
+var _mouth_sprite: Sprite2D
+var _mouth_hit_box := Rect2()
+var _preview_skin: Color = Color(0.72, 0.52, 0.38, 1.0)
 static var _cached_eye_dot_texture: Texture2D
 static var _cached_pupil_texture: Texture2D
 var _head_rest_y := 0.0
@@ -219,6 +227,10 @@ func apply_layer_layout(layer_layout: CharacterCardLayerLayout) -> void:
 	else:
 		_build_hair_layer()
 		_apply_head_attachment()
+		_apply_eyes_attachment()
+		_apply_nose_attachment()
+		_apply_brow_attachment()
+		_apply_mouth_attachment()
 
 
 func neck_socket_global() -> Vector2:
@@ -254,6 +266,9 @@ func apply_tuner_draw_layers() -> void:
 	if _brow_sprite:
 		_brow_sprite.z_as_relative = true
 		_brow_sprite.z_index = BROW_DRAW_Z_INDEX
+	if _mouth_sprite:
+		_mouth_sprite.z_as_relative = true
+		_mouth_sprite.z_index = MOUTH_DRAW_Z_INDEX
 	if _eye_left_sprite:
 		_eye_left_sprite.z_as_relative = true
 		_eye_left_sprite.z_index = EYE_DRAW_Z_INDEX
@@ -287,6 +302,9 @@ func apply_runtime_draw_layers() -> void:
 	if _brow_sprite:
 		_brow_sprite.z_as_relative = true
 		_brow_sprite.z_index = BROW_DRAW_Z_INDEX
+	if _mouth_sprite:
+		_mouth_sprite.z_as_relative = true
+		_mouth_sprite.z_index = MOUTH_DRAW_Z_INDEX
 	if _eye_left_sprite:
 		_eye_left_sprite.z_as_relative = true
 		_eye_left_sprite.z_index = EYE_DRAW_Z_INDEX
@@ -674,6 +692,7 @@ func _build_layers() -> void:
 	_head_pivot.add_child(_head_sprite)
 	_build_nose_layer()
 	_build_brow_layer()
+	_build_mouth_layer()
 	_build_eyes_layer()
 	_build_hair_layer()
 	_apply_body_build_to_sprites()
@@ -911,7 +930,186 @@ func _apply_head_attachment() -> void:
 	_apply_eyes_attachment()
 	_apply_nose_attachment()
 	_apply_brow_attachment()
+	_apply_mouth_attachment()
 	_apply_hair_attachment()
+
+
+func _build_mouth_layer() -> void:
+	if _head_pivot == null or _layer_layout == null:
+		return
+	var stale := _head_pivot.get_node_or_null("Mouth")
+	if stale:
+		stale.queue_free()
+	_mouth_sprite = null
+	if not _layer_layout.mouth_visible:
+		return
+	var tex := _load_mouth_texture(_layer_layout.mouth_emotion)
+	if tex == null:
+		return
+	_mouth_sprite = Sprite2D.new()
+	_mouth_sprite.name = "Mouth"
+	_mouth_sprite.texture = tex
+	_mouth_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_mouth_sprite.centered = true
+	_mouth_sprite.z_as_relative = true
+	_mouth_sprite.z_index = MOUTH_DRAW_Z_INDEX
+	_mouth_sprite.modulate = _preview_skin
+	_head_pivot.add_child(_mouth_sprite)
+	_cache_mouth_hit_box()
+	_apply_mouth_attachment()
+
+
+func _load_mouth_texture(emotion: String) -> Texture2D:
+	var id := emotion.strip_edges().to_lower()
+	if id.is_empty():
+		id = "neutral"
+	var path := MOUTH_PATH_FMT % id
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+		if img != null:
+			img.convert(Image.FORMAT_RGBA8)
+			return ImageTexture.create_from_image(img)
+	return _load_texture(path)
+
+
+func _apply_mouth_attachment() -> void:
+	if _mouth_sprite == null or _layer_layout == null:
+		return
+	var emo := _layer_layout.mouth_emotion
+	var pos := _layer_layout.get_mouth_local_for_emotion(emo)
+	if _facing_left():
+		pos.x = -pos.x
+	_mouth_sprite.position = pos
+	_mouth_sprite.flip_h = _facing_left()
+	_mouth_sprite.scale = Vector2.ONE * mouth_scale_mul()
+	_mouth_sprite.visible = _layer_layout.mouth_visible
+	_mouth_sprite.modulate = _preview_skin
+
+
+func set_mouth_visible(on: bool) -> void:
+	if _layer_layout == null:
+		return
+	_layer_layout.mouth_visible = on
+	if on and _mouth_sprite == null:
+		_build_mouth_layer()
+	elif _mouth_sprite:
+		_mouth_sprite.visible = on
+
+
+func commit_mouth_tune() -> void:
+	_stash_active_mouth_tune()
+
+
+func _stash_active_mouth_tune() -> void:
+	if _layer_layout == null:
+		return
+	_layer_layout.ensure_mouth_tune_defaults()
+	var cur := CharacterCardLayerLayout.normalize_mouth_emotion_id(_layer_layout.mouth_emotion)
+	_layer_layout.set_mouth_tune_for_emotion(
+		cur, _layer_layout.mouth_local_px, _layer_layout.mouth_scale_mul
+	)
+
+
+func set_mouth_emotion(emotion: String) -> void:
+	if _layer_layout == null:
+		return
+	_stash_active_mouth_tune()
+	var id := CharacterCardLayerLayout.normalize_mouth_emotion_id(emotion)
+	_layer_layout.mouth_emotion = id
+	_layer_layout.mouth_visible = true
+	_layer_layout.mouth_local_px = _layer_layout.get_mouth_local_for_emotion(id)
+	_layer_layout.mouth_scale_mul = _layer_layout.get_mouth_scale_for_emotion(id)
+	var tex := _load_mouth_texture(id)
+	if tex == null:
+		return
+	if _mouth_sprite == null:
+		_build_mouth_layer()
+	if _mouth_sprite == null:
+		return
+	_mouth_sprite.texture = tex
+	_cache_mouth_hit_box()
+	_apply_mouth_attachment()
+
+
+func mouth_emotion() -> String:
+	if _layer_layout == null:
+		return "neutral"
+	return _layer_layout.mouth_emotion
+
+
+func set_mouth_local_px(local: Vector2) -> void:
+	if _layer_layout == null:
+		return
+	var emo := _layer_layout.mouth_emotion
+	_layer_layout.set_mouth_tune_for_emotion(emo, local, _layer_layout.mouth_scale_mul)
+	_apply_mouth_attachment()
+
+
+func mouth_local_px() -> Vector2:
+	if _layer_layout == null:
+		return Vector2(58.0, -98.0)
+	return _layer_layout.mouth_local_px
+
+
+func set_mouth_scale_mul(mul: float) -> void:
+	if _layer_layout == null:
+		return
+	var emo := _layer_layout.mouth_emotion
+	_layer_layout.set_mouth_tune_for_emotion(emo, _layer_layout.mouth_local_px, clampf(mul, 0.15, 2.5))
+	_apply_mouth_attachment()
+
+
+func mouth_scale_mul() -> float:
+	if _layer_layout == null:
+		return 0.375
+	var emo := _layer_layout.mouth_emotion if _layer_layout else "neutral"
+	return maxf(_layer_layout.get_mouth_scale_for_emotion(emo), 0.05)
+
+
+func set_mouth_from_global(global_pos: Vector2) -> void:
+	if _head_pivot == null or _layer_layout == null:
+		return
+	var local := _head_pivot.to_local(global_pos)
+	if _facing_left():
+		local.x = -local.x
+	set_mouth_local_px(local)
+
+
+func mouth_global() -> Vector2:
+	if _mouth_sprite:
+		return _mouth_sprite.global_position
+	return global_position
+
+
+func mouth_contains_global(global_pos: Vector2) -> bool:
+	if _mouth_sprite == null or not _layer_layout.mouth_visible:
+		return false
+	if _mouth_sprite.texture == null:
+		return false
+	var local := _mouth_sprite.to_local(global_pos)
+	var box := _mouth_hit_box
+	if box.size == Vector2.ZERO and _mouth_sprite.texture != null:
+		var tex := _mouth_sprite.texture
+		var center := Vector2(tex.get_width(), tex.get_height()) * 0.5
+		box = Rect2(Vector2.ZERO, Vector2(tex.get_width(), tex.get_height()))
+		box.position -= center
+	if _mouth_sprite.flip_h:
+		local.x = -local.x
+	return box.grow(14.0).has_point(local)
+
+
+func _cache_mouth_hit_box() -> void:
+	_mouth_hit_box = Rect2()
+	if _mouth_sprite == null or _mouth_sprite.texture == null:
+		return
+	var img := _mouth_sprite.texture.get_image()
+	if img == null:
+		return
+	var used := img.get_used_rect()
+	if used.size == Vector2i.ZERO:
+		return
+	var center := Vector2(img.get_width(), img.get_height()) * 0.5
+	_mouth_hit_box = Rect2(Vector2(used.position) - center, Vector2(used.size))
 
 
 func _build_nose_layer() -> void:
@@ -959,12 +1157,41 @@ func set_nose_texture_path(path: String) -> void:
 	var tex := ProceduralNose.texture_for_art_id(_nose_art_id)
 	if tex == null:
 		return
-	if _nose_sprite == null:
-		_build_nose_layer()
+	set_nose_texture(tex)
+
+
+## Direct texture (procedural noses). Keeps path empty or as a label only.
+func set_nose_texture(tex: Texture2D) -> void:
+	if tex == null:
 		return
+	if _nose_sprite == null:
+		if _head_pivot == null:
+			return
+		_nose_sprite = Sprite2D.new()
+		_nose_sprite.name = "Nose"
+		_nose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_nose_sprite.centered = true
+		_head_pivot.add_child(_nose_sprite)
 	_nose_sprite.texture = tex
 	_cache_nose_hit_box()
 	_apply_nose_attachment()
+
+
+func set_procedural_nose_ink(enabled: bool) -> void:
+	_procedural_nose_ink = enabled
+
+
+func set_nose_local_px(local: Vector2) -> void:
+	if _layer_layout == null:
+		return
+	_layer_layout.nose_local_px = local
+	_apply_nose_attachment()
+
+
+func nose_local_px() -> Vector2:
+	if _layer_layout == null:
+		return Vector2.ZERO
+	return _layer_layout.nose_local_px
 
 
 func nose_texture_path() -> String:
@@ -1330,6 +1557,7 @@ func _store_eye_from_global(left_eye: bool, global_pos: Vector2) -> void:
 
 
 func apply_preview_skin(skin: Color) -> void:
+	_preview_skin = skin
 	if _body_sprite:
 		_body_sprite.modulate = skin
 	if _head_sprite:
@@ -1338,6 +1566,8 @@ func apply_preview_skin(skin: Color) -> void:
 		_nose_sprite.modulate = ProceduralNose.tint_for_skin(skin)
 	if _brow_sprite:
 		_brow_sprite.modulate = skin
+	if _mouth_sprite:
+		_mouth_sprite.modulate = skin
 
 
 ## Headless composites: open eyes, white sclera, pupils at layout color.
@@ -1366,6 +1596,11 @@ func eyes_receipt_fields() -> Dictionary:
 		"brow_texture": _layer_layout.brow_texture_path,
 		"brow_local_px": _layer_layout.brow_local_px,
 		"brow_scale_mul": _layer_layout.brow_scale_mul,
+		"mouth_emotion": _layer_layout.mouth_emotion,
+		"mouth_local_px": _layer_layout.mouth_local_px,
+		"mouth_scale_mul": _layer_layout.mouth_scale_mul,
+		"mouth_visible": _layer_layout.mouth_visible,
+		"mouth_tunes": _layer_layout.mouth_receipt_tunes(),
 	}
 
 

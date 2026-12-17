@@ -1,5 +1,7 @@
 extends "res://scripts/npc/states/base_state.gd"
 
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
+
 # Clansman builds milestone buildings (Oven, Drying Rack, Farm, Dairy) for AI clans.
 # Claims a pending build_request from ClanBrain, walks to site, shows progress ring, then places building.
 # Follows same pattern as build_hut_for_woman_state.gd (approach + building phases).
@@ -249,6 +251,10 @@ func can_enter() -> bool:
 		return false
 	var nt: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
 	if nt != "caveman" and nt != "clansman":
+		return false
+	var on_raid: bool = npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined"))
+	var posted_home: bool = npc.has_meta("raid_home_posted") and bool(npc.get_meta("raid_home_posted"))
+	if not RaidRules.raid_may_build(on_raid, posted_home):
 		return false
 	var brain: RefCounted = _get_clan_brain()
 	if not brain or not brain.has_method("has_pending_build_request"):

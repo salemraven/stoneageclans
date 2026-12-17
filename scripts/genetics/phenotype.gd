@@ -16,6 +16,11 @@ const HEIGHT_SCALE_MAX := 1.20
 ## Eyes stay near the fitted size. 1.0 is the middle of this range.
 const EYE_SCALE_MIN := 0.85
 const EYE_SCALE_MAX := 1.15
+## Tuner lock-in base × this gene factor (same band as eyes).
+const NOSE_SIZE_MIN := 0.85
+const NOSE_SIZE_MAX := 1.15
+const MOUTH_SIZE_MIN := 0.85
+const MOUTH_SIZE_MAX := 1.15
 ## 1.0 keeps the oval as drawn. Higher is a bit wider, lower a bit rounder.
 const EYE_ASPECT_MIN := 0.92
 const EYE_ASPECT_MAX := 1.08
@@ -192,6 +197,97 @@ static func nose_texture_path(art_id: String) -> String:
 	return _art_path(NOSE_PATH, art_id, DEFAULT_NOSE_ID)
 
 
+## Liked-sheet line noses (families 1–16). Drawn as-is — no warp / generate.
+const USE_PROCEDURAL_NOSE := true
+
+
+static func nose_family_from_genome(genome: Dictionary) -> int:
+	var art_id := nose_id_from_genome(genome)
+	var n := art_id.to_int() if art_id.is_valid_int() else 2
+	return ((maxi(n, 1) - 1) % 16) + 1
+
+
+static func nose_params_from_genome(genome: Dictionary) -> Dictionary:
+	## Strength gene still exists for inheritance weight; it does not reshape the art.
+	return {
+		"family": nose_family_from_genome(genome),
+		"width_mul": 1.0,
+		"length_mul": 1.0,
+		"hook": 0.0,
+		"nostril_mul": 1.0,
+	}
+
+
+static func nose_texture_from_genome(genome: Dictionary) -> Texture2D:
+	var ProceduralNose = load("res://scripts/characters/procedural_nose.gd")
+	return ProceduralNose.texture_for_params(nose_params_from_genome(genome))
+
+
+static func _layout_base_nose_scale_mul() -> float:
+	var PartsRegistry = load("res://scripts/config/character_card_parts_registry.gd")
+	var layout = PartsRegistry.get_layout()
+	if layout != null:
+		return maxf(0.05, layout.nose_scale_mul)
+	return 0.35
+
+
+static func _layout_base_mouth_scale_mul(emotion: String = "neutral") -> float:
+	var PartsRegistry = load("res://scripts/config/character_card_parts_registry.gd")
+	var layout = PartsRegistry.get_layout()
+	if layout != null and layout.has_method("get_mouth_scale_for_emotion"):
+		return maxf(0.05, layout.get_mouth_scale_for_emotion(emotion))
+	if layout != null:
+		return maxf(0.05, layout.mouth_scale_mul)
+	return 0.475
+
+
+static func nose_big_count(genome: Dictionary) -> int:
+	return _count_letter(Catalog.nose_size_locus_ids(), genome, "N")
+
+
+static func mouth_big_count(genome: Dictionary) -> int:
+	return _count_letter(Catalog.mouth_size_locus_ids(), genome, "M")
+
+
+static func nose_size_gene_factor(genome: Dictionary) -> float:
+	if not _has_all(genome, Catalog.nose_size_locus_ids()):
+		return 1.0
+	return _lerp_scale(
+		nose_big_count(genome), _slot_count(Catalog.nose_size_locus_ids()),
+		NOSE_SIZE_MIN, NOSE_SIZE_MAX
+	)
+
+
+static func mouth_size_gene_factor(genome: Dictionary) -> float:
+	if not _has_all(genome, Catalog.mouth_size_locus_ids()):
+		return 1.0
+	return _lerp_scale(
+		mouth_big_count(genome), _slot_count(Catalog.mouth_size_locus_ids()),
+		MOUTH_SIZE_MIN, MOUTH_SIZE_MAX
+	)
+
+
+static func nose_scale_from_genome(genome: Dictionary) -> float:
+	return _layout_base_nose_scale_mul() * nose_size_gene_factor(genome)
+
+
+static func mouth_scale_from_genome(genome: Dictionary, emotion: String = "neutral") -> float:
+	return _layout_base_mouth_scale_mul(emotion) * mouth_size_gene_factor(genome)
+
+
+## Layout pin from tuner / lock-in receipts (shared clansmen_1 rig).
+static func procedural_nose_scale_mul() -> float:
+	return _layout_base_nose_scale_mul()
+
+
+static func procedural_nose_local_px() -> Vector2:
+	var PartsRegistry = load("res://scripts/config/character_card_parts_registry.gd")
+	var layout = PartsRegistry.get_layout()
+	if layout != null:
+		return layout.nose_local_px
+	return Vector2(67.06, -133.66)
+
+
 static func brow_texture_path(art_id: String) -> String:
 	return _art_path(BROW_PATH, art_id, DEFAULT_BROW_ID)
 
@@ -282,4 +378,8 @@ static func debug_snapshot(genome: Dictionary) -> Dictionary:
 		"eye_scale_mul": eye_scale_from_genome(genome),
 		"eye_aspect": eye_aspect_from_genome(genome),
 		"pupil_color": pupil_color_from_genome(genome),
+		"nose_size_gene_factor": nose_size_gene_factor(genome),
+		"mouth_size_gene_factor": mouth_size_gene_factor(genome),
+		"nose_scale_mul": nose_scale_from_genome(genome),
+		"mouth_scale_mul": mouth_scale_from_genome(genome),
 	}

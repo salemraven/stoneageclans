@@ -453,5 +453,5 @@ Each authored cell: **`biome_id`** + overlays (`RIVER`, `WETLAND`, `FOREST_PATCH
 1. ~~Exact **world size in pixels** / chunk count?~~ — **Locked:** 32×32 chunks, 65,536×65,536 px, 2048 px/chunk, 64 px sample stride ([environment_goal.md](environment_goal.md) §3.1).
 2. **NE river** — does it terminate at northern coast only, or feed the inland lake exclusively before coast?
 3. Single-player spawn at **nearest coast** until island ships?
-4. **Glacier pass count** — one main corridor vs multiple? ([environment_goal.md](environment_goal.md) §22 Q3)
+4. ~~**Glacier pass count**~~ — **locked 2026-12-13:** no special pass. Cold and no food are the blocker ([director_locks_2026_10.md](director_locks_2026_10.md) §20).
 5. **Wetland width** — 1 tile vs 3 along streams? ([environment_goal.md](environment_goal.md) §22 Q10)

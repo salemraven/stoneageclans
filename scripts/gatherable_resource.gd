@@ -194,6 +194,8 @@ func _setup_tree_from_sheet() -> void:
 	if YSortUtils:
 		sprite.z_as_relative = false
 		YSortUtils.update_tree_draw_order(sprite, self, tex)
+	if DebugConfig and (bool(DebugConfig.get("enable_raid_capture_proof")) or bool(DebugConfig.get("enable_ai_combat_observe"))):
+		sprite.modulate.a = 0.12
 
 func _setup_visuals() -> void:
 	# Use sprite files for each resource type

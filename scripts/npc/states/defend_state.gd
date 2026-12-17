@@ -1,5 +1,7 @@
 extends "res://scripts/npc/states/base_state.gd"
 
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
+
 # Defend state — NPC holds land claim border, patrols guard band, engages hostiles via intrusion/combat.
 # Step 7: Clansmen only (and cavemen). defend_target = land claim.
 
@@ -83,6 +85,9 @@ func exit() -> void:
 	var next_state: String = npc.get_meta("fsm_next_state", "") if npc and npc.has_meta("fsm_next_state") else ""
 	if next_state == "combat":
 		return  # Don't remove from defenders, don't clear defend_target
+	# Posted for the raid: leaving this state does not take him off the land claim.
+	if npc and bool(npc.get_meta("raid_home_posted", false)):
+		return
 	
 	# Phase 3 Pull-based: Remove self from defender pool when leaving
 	if npc:
@@ -127,11 +132,14 @@ func update(delta: float) -> void:
 	
 	# Phase 3: Lazy self-eviction - check if we should still be defending
 	# This handles quota drops without thrashing (NPCs self-evict, not force-removed)
-	if _shift_is_over() and not _camp_needs_every_man(dt):
+	if _shift_is_over() and not _camp_needs_every_man(dt) and not bool(npc.get_meta("raid_home_posted", false)):
 		_step_off_post()
 		if fsm:
 			fsm.change_state("wander")
 		return
+	
+	if bool(npc.get_meta("raid_home_posted", false)):
+		_drop_fight_outside_claim(dt)
 	
 	if dt.has_method("should_i_defend") and not dt.should_i_defend(npc):
 		print("🛡️ DEFEND_STATE: %s self-evicting (over quota)" % npc.npc_name)
@@ -170,6 +178,23 @@ func update(delta: float) -> void:
 				npc.steering_agent.set_target_position_immediate(guard_pos)
 				_walk_refresh = 1.5
 
+func _drop_fight_outside_claim(claim: Node) -> void:
+	var raw: Variant = npc.get("combat_target")
+	if raw == null or not is_instance_valid(raw) or not (raw is Node2D) or not (claim is Node2D):
+		return
+	var radius: float = float(claim.get("radius")) if claim.get("radius") != null else 400.0
+	var inside: bool = (claim as Node2D).global_position.distance_to((raw as Node2D).global_position) <= radius
+	if RaidRules.posted_may_fight(true, inside):
+		return
+	npc.set("combat_target", null)
+	npc.set("combat_target_id", -1)
+	var combat_comp: Node = npc.get_node_or_null("CombatComponent")
+	if combat_comp and combat_comp.has_method("clear_target"):
+		combat_comp.clear_target()
+	if combat_comp and combat_comp.has_method("cancel_ready"):
+		combat_comp.cancel_ready()
+
+
 func can_enter() -> bool:
 	if not npc:
 		return false
@@ -187,6 +212,17 @@ func can_enter() -> bool:
 	# Carrying travois: cannot defend (must drop and equip weapon first)
 	if npc.has_method("has_travois") and npc.has_travois():
 		return false
+	
+	# Posted for the raid: the shift and the rest do not take him off the edge.
+	if bool(npc.get_meta("raid_home_posted", false)):
+		var posted = npc.get("defend_target")
+		if posted == null or not is_instance_valid(posted):
+			var home_claim = npc.get_my_land_claim() if npc.has_method("get_my_land_claim") else null
+			if home_claim != null and is_instance_valid(home_claim):
+				npc.set("defend_target", home_claim)
+				posted = home_claim
+		if posted != null and is_instance_valid(posted):
+			return true
 	
 	if _on_guard_rest():
 		return false

@@ -166,6 +166,11 @@ func _herder_blocked(herder: Node, animal: Node, current: Node, already: bool) -
 		return true
 	if herder.get("follow_is_ordered"):
 		return true
+	if bool(herder.get_meta("hunt_joined", false)) or bool(herder.get_meta("raid_joined", false)):
+		return true
+	var herder_fsm: Node = herder.get("fsm") as Node
+	if herder_fsm and herder_fsm.has_method("get_current_state_name") and str(herder_fsm.get_current_state_name()) == "party":
+		return true
 	if herder.get("npc_type") == "clansman":
 		var ctx: Dictionary = herder.get("command_context") if herder.get("command_context") != null else {}
 		if str(ctx.get("mode", "FOLLOW")) != "FOLLOW":

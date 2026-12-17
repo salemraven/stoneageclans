@@ -3,9 +3,9 @@ description: Single Cursor entry point for Stone Age Clans — no soc planning m
 alwaysApply: true
 ---
 
-# One project — Stone Age Clans
+# Stone Age Clans — Cursor entry
 
-- Single repo + single workspace file: **`stoneageclans.code-workspace`** (folder name in UI: **Stone Age Clans**).
-- Never open archived multi-root: `backups/cursor_archived/soc-planning-stoneageclans-workspace.code-workspace`.
-- New topics = new **chat** in the same workspace — not a new workspace or stray **Project** unless the user asks for cloud-only work.
-- **`AGENTS.md`** at repo root is the human workflow source of truth.
+- **Pinned agents (Dev, Bible, NPCs, …):** human opens **`~/Desktop/soc planning/StoneAgeClans.code-workspace`** — pins are bound to that file path.
+- **Godot / repo:** `project.godot` in **this** folder; optional **`stoneageclans.code-workspace`** for code-only.
+- Repair empty Pinned after updates: `python3 tools/restore_soc_planning_pinned_workspace.py` (Cursor quit first).
+- **`AGENTS.md`** is the workflow source of truth.

@@ -132,6 +132,8 @@ static func _write_face(profile: Dictionary, genome: Dictionary) -> void:
 	profile["eye_scale_mul"] = Phenotype.eye_scale_from_genome(genome)
 	profile["eye_aspect"] = Phenotype.eye_aspect_from_genome(genome)
 	profile["pupil_color"] = Phenotype.pupil_color_from_genome(genome)
+	profile["nose_scale_mul"] = Phenotype.nose_scale_from_genome(genome)
+	profile["mouth_scale_mul"] = Phenotype.mouth_scale_from_genome(genome)
 
 
 static func _entity_name(entity: Variant) -> String:

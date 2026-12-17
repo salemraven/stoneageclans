@@ -35,6 +35,14 @@ const EYE_SHAPE_A := "eye_shape_a"
 const EYE_SHAPE_B := "eye_shape_b"
 const EYE_DARK := "eye_dark"
 const EYE_HUE := "eye_hue"
+const NOSE_SIZE_A := "nose_size_a"
+const NOSE_SIZE_B := "nose_size_b"
+const NOSE_SIZE_C := "nose_size_c"
+const NOSE_SIZE_D := "nose_size_d"
+const MOUTH_SIZE_A := "mouth_size_a"
+const MOUTH_SIZE_B := "mouth_size_b"
+const MOUTH_SIZE_C := "mouth_size_c"
+const MOUTH_SIZE_D := "mouth_size_d"
 const NOSE_ART_COUNT := 14
 const BROW_ART_COUNT := 12
 ## Planned (not in locus_ids yet): dimorph_on D/d, dimorph_sex M/F; head_height_* / head_width_*.
@@ -54,6 +62,8 @@ static func locus_ids() -> Array[String]:
 		EYE_SIZE_A, EYE_SIZE_B, EYE_SIZE_C, EYE_SIZE_D,
 		EYE_SHAPE_A, EYE_SHAPE_B,
 		EYE_DARK, EYE_HUE,
+		NOSE_SIZE_A, NOSE_SIZE_B, NOSE_SIZE_C, NOSE_SIZE_D,
+		MOUTH_SIZE_A, MOUTH_SIZE_B, MOUTH_SIZE_C, MOUTH_SIZE_D,
 	]
 
 
@@ -75,6 +85,14 @@ static func eye_size_locus_ids() -> Array[String]:
 
 static func eye_shape_locus_ids() -> Array[String]:
 	return [EYE_SHAPE_A, EYE_SHAPE_B]
+
+
+static func nose_size_locus_ids() -> Array[String]:
+	return [NOSE_SIZE_A, NOSE_SIZE_B, NOSE_SIZE_C, NOSE_SIZE_D]
+
+
+static func mouth_size_locus_ids() -> Array[String]:
+	return [MOUTH_SIZE_A, MOUTH_SIZE_B, MOUTH_SIZE_C, MOUTH_SIZE_D]
 
 
 static func _art_alleles(count: int) -> Array[String]:
@@ -148,6 +166,10 @@ static func get_locus(locus_id: String) -> Dictionary:
 				"alleles": ["H", "h"],
 				"dominant": ["H", "h"],
 			}
+		NOSE_SIZE_A, NOSE_SIZE_B, NOSE_SIZE_C, NOSE_SIZE_D:
+			return _additive_locus(locus_id, "N", "n")
+		MOUTH_SIZE_A, MOUTH_SIZE_B, MOUTH_SIZE_C, MOUTH_SIZE_D:
+			return _additive_locus(locus_id, "M", "m")
 		_:
 			return {}
 

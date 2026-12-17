@@ -3,6 +3,8 @@ extends Object
 ## Shared RTS formation tuning (main.gd + party_state.gd + FormationUtils); load via preload(...).RTS_CONFIG
 const RTS_CONFIG := {
 	"rally_radius": 1500.0,
+	# The horn pulls a run or a charge only when the leader's bravery is at least this.
+	"horn_rally_bravery": 0.45,
 	"war_horn_cooldown": 0.35,
 	"break_herd_cooldown": 8.0,
 	# After Break: max wall-clock time to keep steering home (arrival clears earlier).

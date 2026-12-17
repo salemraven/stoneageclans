@@ -135,6 +135,9 @@ func npc_randi_range(from_i: int, to_i: int) -> int:
 
 # Helper function to get clan_name (always checks meta as backup)
 func get_clan_name() -> String:
+	# A taken prize is not put back in the clan she was taken from.
+	if has_meta("raid_capture_taken") and bool(get_meta("raid_capture_taken")):
+		return clan_name
 	var value = clan_name
 	var meta_value = ""
 	var backup_value = ""
@@ -173,6 +176,17 @@ func set_clan_name(value: String, caller_name: String = "unknown") -> void:
 	var old_meta = get_meta("clan_name", "") if has_meta("clan_name") else ""
 	var old_backup = get_meta("land_claim_clan_name", "") if has_meta("land_claim_clan_name") else ""
 	
+	# Delete the stored name first. A later read must not put the old clan back on her.
+	if value == "" and caller_name == "raid_capture":
+		if has_meta("clan_name"):
+			remove_meta("clan_name")
+		if has_meta("land_claim_clan_name"):
+			remove_meta("land_claim_clan_name")
+		clan_name = ""
+		if PlaceholderCardService and PlaceholderCardService.has_method("apply_hide_clan_color"):
+			PlaceholderCardService.apply_hide_clan_color(self)
+		return
+	
 	clan_name = value
 	if PlaceholderCardService and PlaceholderCardService.has_method("apply_hide_clan_color"):
 		PlaceholderCardService.apply_hide_clan_color(self)
@@ -188,6 +202,13 @@ func set_clan_name(value: String, caller_name: String = "unknown") -> void:
 			push_error("CRITICAL: Failed to set meta clan_name for %s! Expected '%s', got '%s'" % [npc_name, value, meta_check])
 		# Removed verbose set_clan_name log - only log on significant changes
 	elif value == "":
+		# Capture takes her out of that clan for good. The old name must not come back.
+		if caller_name == "raid_capture":
+			if has_meta("clan_name"):
+				remove_meta("clan_name")
+			if has_meta("land_claim_clan_name"):
+				remove_meta("land_claim_clan_name")
+			return
 		# CRITICAL FIX: Don't remove meta if it was set - it might be temporarily empty but should be recovered
 		# Check if we had meta before setting to empty
 		var had_meta_before = has_meta("clan_name")
@@ -614,6 +635,7 @@ func try_begin_raid_capture(leader: Node2D, stole_goal: String, victim_brain: Va
 	if has_meta("land_claim_clan_name"):
 		remove_meta("land_claim_clan_name")
 	follow_is_ordered = true
+	leader.set_meta("raid_capture_attach", true)
 	_start_herd(leader)
 	if not is_herded or herder != leader:
 		print("RAID_CAPTURE_FAIL reason=herd_attach prize=%s" % npc_name)
@@ -1045,13 +1067,8 @@ func _stand_down_village() -> void:
 		var raw_target: Variant = combat_target
 		if raw_target is Node2D and is_instance_valid(raw_target) and FightOverScript.is_living_attack_target(raw_target):
 			target = raw_target as Node2D
-	var close: bool = false
-	if target != null:
-		var per: float = 720.0
-		if NPCConfig and NPCConfig.get("agro_perception_range") != null:
-			per = float(NPCConfig.agro_perception_range)
-		close = global_position.distance_to(target.global_position) <= per
-	if close:
+	# He is still inside the land claim. A man who has left it is not kept.
+	if target != null and _village_body_in_own_claim(target):
 		var hand_dist: float = global_position.distance_to(target.global_position)
 		print("NPC_VILLAGE_HANDOFF name=%s target=%s dist_man=%.0f dist_claim=%.0f target_in=%s state=%s" % [
 			npc_name, str(target.get("npc_name")), hand_dist, _village_dist_to_own_claim(),
@@ -1066,12 +1083,16 @@ func _stand_down_village() -> void:
 		if combat_st:
 			combat_st.set("combat_target", null)
 	remove_meta("village_defense")
-	var clear_why: String = "dead" if target == null else "far"
+	var clear_why: String = "dead" if target == null else "left"
 	var clear_name: String = str(target.get("npc_name")) if target != null else "-"
 	var clear_dist: float = global_position.distance_to(target.global_position) if target != null else -1.0
 	print("NPC_VILLAGE_CLEAR name=%s why=%s target=%s dist_man=%.0f state=%s" % [npc_name, clear_why, clear_name, clear_dist, st_name])
 	if st_name == "combat" and fsm and fsm.has_method("change_state"):
-		fsm.change_state("wander")
+		var defend_st: Node = fsm._get_state("defend") if fsm.has_method("_get_state") else null
+		if defend_st and defend_st.has_method("can_enter") and defend_st.can_enter():
+			fsm.change_state("defend")
+		else:
+			fsm.change_state("wander")
 
 
 func _marked_village_man() -> Node2D:
@@ -1734,7 +1755,21 @@ func _physics_tick(delta: float) -> void:
 		var claim_now: Node = get_my_land_claim()
 		if claim_now != null and claim_now.get_meta("hunt_party_leader", null) == self:
 			hunt_follower = false
-	if npc_type == "caveman" and (is_herded or follow_is_ordered) and not hunt_follower:
+	var raid_leader: bool = false
+	var claim_raid: Node = get_my_land_claim()
+	if claim_raid != null and claim_raid.has_meta("raid_party_leader") and claim_raid.get_meta("raid_party_leader") == self:
+		raid_leader = true
+	var raid_follower: bool = bool(get_meta("raid_joined", false)) and not raid_leader
+	# A hunt leader is not a follower. A raid leader is not one either.
+	if raid_leader and (is_herded or follow_is_ordered):
+		var old_herder: Variant = herder
+		if old_herder is Node2D and is_instance_valid(old_herder) and HerdManager:
+			HerdManager.unregister_follower(old_herder as Node2D, self)
+		is_herded = false
+		herder = null
+		follow_is_ordered = false
+		herd_mentality_active = false
+	elif npc_type == "caveman" and (is_herded or follow_is_ordered) and not hunt_follower and not raid_follower:
 		if is_herded:
 			_clear_herd("leader_not_follower")
 		follow_is_ordered = false

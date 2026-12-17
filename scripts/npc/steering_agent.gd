@@ -450,16 +450,13 @@ func get_steering_force(delta: float = 0.016) -> Vector2:
 	if force.length() > 0.1:
 		desired_velocity = force.normalized() * effective_max_speed
 		
-		# DELIBERATE MOVEMENT: Apply momentum to resist sudden direction changes
-		# If NPC is already moving, blend current momentum with desired direction
-		if not is_herded and last_velocity.length() > 30.0:
+		# A hard reverse reads as jitter. Blend through the turn instead of snapping.
+		if last_velocity.length() > 20.0:
 			var current_dir: Vector2 = last_velocity.normalized()
 			var desired_dir: Vector2 = desired_velocity.normalized()
 			var direction_change: float = current_dir.dot(desired_dir)
-			
-			# If changing direction significantly, apply momentum resistance
-			if direction_change < 0.6:  # More than ~53 degree turn
-				var momentum_weight: float = 0.3  # 30% momentum, 70% desired
+			if direction_change < 0.6:
+				var momentum_weight: float = 0.45 if is_herded else 0.3
 				var momentum_component: Vector2 = current_dir * last_velocity.length() * momentum_weight
 				var desired_component: Vector2 = desired_dir * effective_max_speed * (1.0 - momentum_weight)
 				desired_velocity = momentum_component + desired_component

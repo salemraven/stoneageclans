@@ -18,7 +18,8 @@
 #   bash tools/launch_tuner_mac.sh --none-idle-play
 #   bash tools/launch_tuner_mac.sh --hair-edit
 #   bash tools/launch_tuner_mac.sh --clothing-edit --fiber1
-#   bash tools/launch_tuner_mac.sh --eyes-edit    # brow id, drag brow, brow size
+#   bash tools/launch_tuner_mac.sh --eyes-edit    # face: brow, nose, mouth · Save Animation · Copy for chat
+#   bash tools/launch_tuner_mac.sh --face-edit    # same as eyes-edit but hides brow (← →)
 #   bash tools/launch_tuner_mac.sh --nose-edit    # nose id, drag N handle, nose size → layered_blank_1.tres
 #   bash tools/launch_tuner_mac.sh --walk1-edit --tuner-elbow-instrument
 

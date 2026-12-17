@@ -207,6 +207,14 @@ func exit() -> void:
 func update(delta: float) -> void:
 	if not npc:
 		return
+	if (npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined"))) or (npc.has_meta("raid_home_posted") and bool(npc.get_meta("raid_home_posted"))):
+		if fsm:
+			fsm.evaluation_timer = 0.0
+			if fsm.has_method("force_evaluation"):
+				fsm.force_evaluation()
+			else:
+				fsm.change_state("wander")
+		return
 	
 	# Check if still agro (agro_meter drives is_agro on NPCBase)
 	var am: float = npc.get("agro_meter") as float if npc.get("agro_meter") != null else 0.0
@@ -632,6 +640,11 @@ func can_enter() -> bool:
 	# CRITICAL: Cannot enter agro while in combat - combat takes priority
 	if _is_in_combat():
 		return false  # In combat - cannot agro
+	# A raid is not a search for a wild woman. A posted man stays on the edge.
+	if npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined")):
+		return false
+	if npc.has_meta("raid_home_posted") and bool(npc.get_meta("raid_home_posted")):
+		return false
 	
 	var npc_name_val = npc.get("npc_name") if npc else null
 	var npc_name: String = str(npc_name_val) if npc_name_val != null else "unknown"

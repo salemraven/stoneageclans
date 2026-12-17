@@ -31,6 +31,25 @@ const NOSE_SCALE_MUL := 0.7
 const BROW_TEXTURE_PATH := "res://assets/characters/Brow/brow4.png"
 const BROW_LOCAL_PX := Vector2(17.13, -173.5)
 const BROW_SCALE_MUL := 0.9
+## Receipt 2026-12-17T05:03:32 — per-emotion mouth_tunes + eyes-edit copy for chat.
+const MOUTH_EMOTION := "happy"
+const MOUTH_LOCAL_PX := Vector2(54.08, -81.52)
+const MOUTH_SCALE_MUL := 0.475
+const MOUTH_VISIBLE := true
+const MOUTH_TUNE_LOCAL: Dictionary = {
+	"angry": Vector2(54.08, -79.07),
+	"fear": Vector2(58.97, -74.17),
+	"neutral": Vector2(58.97, -74.17),
+	"sad": Vector2(61.42, -79.07),
+	"happy": Vector2(54.08, -81.52),
+}
+const MOUTH_TUNE_SCALE: Dictionary = {
+	"angry": 0.525,
+	"fear": 0.4,
+	"neutral": 0.475,
+	"sad": 0.45,
+	"happy": 0.475,
+}
 
 var _failures: Array[String] = []
 
@@ -163,6 +182,12 @@ func _apply_neck_layout() -> void:
 	layout.brow_texture_path = BROW_TEXTURE_PATH
 	layout.brow_local_px = BROW_LOCAL_PX
 	layout.brow_scale_mul = BROW_SCALE_MUL
+	layout.mouth_emotion = MOUTH_EMOTION
+	layout.mouth_local_px = MOUTH_LOCAL_PX
+	layout.mouth_scale_mul = MOUTH_SCALE_MUL
+	layout.mouth_visible = MOUTH_VISIBLE
+	layout.mouth_local_by_emotion = MOUTH_TUNE_LOCAL.duplicate(true)
+	layout.mouth_scale_by_emotion = MOUTH_TUNE_SCALE.duplicate(true)
 
 
 func _validate(preset: WeaponLimbPreset) -> void:
@@ -210,6 +235,21 @@ func _validate(preset: WeaponLimbPreset) -> void:
 		_expect_vec("brow", layout.brow_local_px, BROW_LOCAL_PX)
 		if absf(layout.brow_scale_mul - BROW_SCALE_MUL) > 0.001:
 			_fail("brow_scale_mul expected %.2f got %.2f" % [BROW_SCALE_MUL, layout.brow_scale_mul])
+		if layout.mouth_emotion != MOUTH_EMOTION:
+			_fail("mouth_emotion expected %s got %s" % [MOUTH_EMOTION, layout.mouth_emotion])
+		_expect_vec("mouth", layout.mouth_local_px, MOUTH_LOCAL_PX)
+		if absf(layout.mouth_scale_mul - MOUTH_SCALE_MUL) > 0.001:
+			_fail("mouth_scale_mul expected %.2f got %.2f" % [MOUTH_SCALE_MUL, layout.mouth_scale_mul])
+		if layout.mouth_visible != MOUTH_VISIBLE:
+			_fail("mouth_visible expected %s got %s" % [str(MOUTH_VISIBLE), str(layout.mouth_visible)])
+		for emo in MOUTH_TUNE_LOCAL.keys():
+			var want_l: Vector2 = MOUTH_TUNE_LOCAL[emo]
+			var got_l: Vector2 = layout.get_mouth_local_for_emotion(str(emo))
+			_expect_vec("mouth %s local" % emo, got_l, want_l)
+			var want_s: float = float(MOUTH_TUNE_SCALE[emo])
+			var got_s: float = layout.get_mouth_scale_for_emotion(str(emo))
+			if absf(got_s - want_s) > 0.001:
+				_fail("mouth %s scale expected %.3f got %.3f" % [emo, want_s, got_s])
 
 
 func _expect_vec(label: String, got: Vector2, want: Vector2) -> void:

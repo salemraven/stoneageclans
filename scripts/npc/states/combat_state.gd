@@ -11,6 +11,7 @@ const PlayerPartyHunt = preload("res://scripts/systems/player_party_hunt.gd")
 const CombatStance = preload("res://scripts/systems/combat_stance.gd")
 const WeaponUse = preload("res://scripts/combat/weapon_use.gd")
 const HuntStyleScript = preload("res://scripts/ai/hunt_style.gd")
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
 
 # Combat State - NPCs attack enemies when agro_meter >= 70
 # Agro meter increases when attacked, decreases over time when not in combat
@@ -150,6 +151,9 @@ func exit() -> void:
 			combat_target = null
 			if "combat_target_id" in npc:
 				npc.combat_target_id = -1
+		if npc.has_meta("raid_joined") and bool(npc.get_meta("raid_joined")) and npc.has_meta("raid_leg_fight_open") and bool(npc.get_meta("raid_leg_fight_open")):
+			npc.set_meta("raid_back_to_goal", true)
+			npc.remove_meta("raid_leg_fight_open")
 		if npc.hostile_indicator:
 			npc.hostile_indicator.visible = false
 		if npc.has_meta("pursue_logged_id"):
@@ -263,9 +267,8 @@ func update(_delta: float) -> void:
 			var claim_pos: Vector2 = dt.global_position
 			var rp = dt.get("radius")
 			var claim_radius: float = rp as float if rp != null else 400.0
-			var pursuit_limit: float = claim_radius * DEFENDER_PURSUIT_FACTOR
 			var target_dist: float = claim_pos.distance_to(combat_target.global_position)
-			if target_dist > pursuit_limit:
+			if target_dist > claim_radius:
 				npc.set("combat_target_id", -1)
 				npc.set("combat_target", null)
 				combat_target = null
@@ -274,8 +277,7 @@ func update(_delta: float) -> void:
 				var combat_comp_drop: CombatComponent = npc.get_node_or_null("CombatComponent")
 				if combat_comp_drop:
 					combat_comp_drop.clear_target()
-				if fsm and fsm.has_method("force_evaluation"):
-					fsm.force_evaluation()
+				_return_posted_man_to_edge()
 				return
 	
 	var pursuit_now: Node2D = _find_pursuit_target()
@@ -467,7 +469,127 @@ func _stalemate_should_break(target: Node2D) -> bool:
 	return CombatStance.stalemate_break(now - float(npc.get_meta("_fight_stale_since")), limit, false)
 
 
+func _raid_keeps_person(target: Node2D) -> bool:
+	## One person fight on this leg. The hut is not a person, so breaking it still stands.
+	if npc == null or target == null or not is_instance_valid(target):
+		return true
+	if not npc.has_meta("raid_joined") or not bool(npc.get_meta("raid_joined")):
+		return true
+	if not _is_person_body(target):
+		return true
+	# A person already set is kept. The road answer does not spend the doorway scan.
+	if bool(npc.get_meta("raid_road_answer", false)):
+		return true
+	npc.set_meta("raid_leg_fight_open", true)
+	return true
+
+
+func _drop_person_target() -> void:
+	combat_target = null
+	if npc == null:
+		return
+	npc.set("combat_target", null)
+	npc.set("combat_target_id", -1)
+	if "combat_target_id" in npc:
+		npc.combat_target_id = -1
+	var combat_comp: CombatComponent = npc.get_node_or_null("CombatComponent")
+	if combat_comp and combat_comp.has_method("clear_target"):
+		combat_comp.clear_target()
+
+
+func _posted_target_inside_claim(target: Node2D) -> bool:
+	if npc == null or target == null or not is_instance_valid(target):
+		return false
+	var claim = npc.get("defend_target")
+	if claim == null or not is_instance_valid(claim) or not (claim is Node2D):
+		return false
+	var radius: float = float(claim.get("radius")) if claim.get("radius") != null else 400.0
+	return (claim as Node2D).global_position.distance_to(target.global_position) <= radius
+
+
+func _herder_target_outside(target: Node2D) -> bool:
+	if npc == null or target == null or not is_instance_valid(target):
+		return false
+	var holding: int = int(npc.get("herded_count") if npc.get("herded_count") != null else 0)
+	var remembered: bool = holding > 0 or bool(npc.get_meta("herd_no_outside", false))
+	if not remembered or not _is_person_body(target):
+		return false
+	if not npc.has_method("_village_body_in_own_claim"):
+		return false
+	var inside: bool = bool(npc.call("_village_body_in_own_claim", target))
+	return RaidRules.herder_drops_remembered(true, inside)
+
+
+func _return_herder_to_walk() -> void:
+	if fsm == null or npc == null:
+		return
+	fsm.evaluation_timer = 0.0
+	var holding: int = int(npc.get("herded_count") if npc.get("herded_count") != null else 0)
+	if holding > 0 and fsm.has_method("_get_state"):
+		var herd_st: Node = fsm._get_state("herd_wildnpc")
+		if herd_st and herd_st.has_method("can_enter") and herd_st.can_enter():
+			fsm.change_state("herd_wildnpc")
+			return
+	if fsm.has_method("change_state"):
+		fsm.change_state("wander")
+
+
+func _return_posted_man_to_edge() -> void:
+	if npc:
+		if npc.has_meta("defend_last_exit_time"):
+			npc.remove_meta("defend_last_exit_time")
+		if npc.has_meta("guard_rest_until"):
+			npc.remove_meta("guard_rest_until")
+	if fsm == null:
+		return
+	fsm.evaluation_timer = 0.0
+	var defend_st: Node = fsm._get_state("defend") if fsm.has_method("_get_state") else null
+	if defend_st and defend_st.has_method("can_enter") and defend_st.can_enter():
+		fsm.change_state("defend")
+	elif fsm.has_method("force_evaluation"):
+		fsm.force_evaluation()
+
+
+func _leave_raid_fight() -> void:
+	combat_target = null
+	if npc:
+		npc.set("combat_target", null)
+		npc.set("combat_target_id", -1)
+		npc.set_meta("raid_back_to_goal", true)
+		if npc.has_meta("raid_leg_fight_open"):
+			npc.remove_meta("raid_leg_fight_open")
+	if fsm == null:
+		return
+	fsm.evaluation_timer = 0.0
+	if npc and bool(npc.get("follow_is_ordered")):
+		fsm.change_state("party")
+		return
+	var raid_st: Node = fsm._get_state("raid") if fsm.has_method("_get_state") else null
+	if raid_st and raid_st.has_method("can_enter") and raid_st.can_enter():
+		fsm.change_state("raid")
+	elif fsm.has_method("force_evaluation"):
+		fsm.force_evaluation()
+
+
 func _update_targeting() -> void:
+	var on_edge: bool = false
+	var edge_claim: Variant = npc.get("defend_target") if npc else null
+	if edge_claim != null and is_instance_valid(edge_claim):
+		on_edge = true
+	if on_edge:
+		if combat_target and is_instance_valid(combat_target) and _is_target_still_valid(combat_target) and _posted_target_inside_claim(combat_target):
+			return
+		_return_posted_man_to_edge()
+		return
+	if _herder_target_outside(combat_target):
+		_drop_person_target()
+		_return_herder_to_walk()
+		return
+	if bool(npc.get_meta("raid_joined", false)):
+		if combat_target and is_instance_valid(combat_target) and _is_target_still_valid(combat_target):
+			return
+		_leave_raid_fight()
+		return
 	if combat_target and is_instance_valid(combat_target) and CombatStance.keep_target(_is_target_still_valid(combat_target)):
 		var focus: int = CombatTargetPick.count_allies_focusing_on(npc, combat_target)
 		if focus < 2:
@@ -660,6 +782,9 @@ func _stance_combat_agro_threshold() -> float:
 func can_enter() -> bool:
 	if not npc:
 		return false
+	# A spear on the march is thrown from the march. Combat would run him back.
+	if bool(npc.get_meta("raid_road_answer", false)):
+		return false
 	var nt_combat: String = str(npc.get("npc_type")) if npc.get("npc_type") != null else ""
 	if NPCConfig and NPCConfig.is_passive_hunt_prey(nt_combat):
 		return false
@@ -695,6 +820,9 @@ func can_enter() -> bool:
 		var held = npc.get("combat_target")
 		if held != null and is_instance_valid(held) and _is_target_still_valid(held):
 			combat_target = held as Node2D
+			if not _raid_keeps_person(combat_target):
+				_drop_person_target()
+				return false
 			return true
 		var hunt_prey: Node2D = _retake_hunt_prey()
 		if hunt_prey != null:
@@ -708,12 +836,26 @@ func can_enter() -> bool:
 		# CRITICAL: Validate target before allowing entry (prevents attacking player/friends)
 		var target_valid: bool = _is_target_still_valid(combat_target)
 		if target_valid:
-			return true
+			var edge_claim: Variant = npc.get("defend_target")
+			if edge_claim != null and is_instance_valid(edge_claim) and not _posted_target_inside_claim(combat_target):
+				_drop_person_target()
+			elif _herder_target_outside(combat_target):
+				_drop_person_target()
+			elif not _raid_keeps_person(combat_target):
+				_drop_person_target()
+			else:
+				return true
 		else:
 			# Invalid/dead target — do not evaluate here (would recurse).
 			npc.set("combat_target", null)
 			npc.set("combat_target_id", -1)
 			combat_target = null
+	# A raid does not go looking for the next man. A target already set still stands.
+	if bool(npc.get_meta("raid_joined", false)):
+		return false
+	# A man left on his own land claim does not go looking for the other camp.
+	if bool(npc.get_meta("raid_home_posted", false)):
+		return false
 	
 	# When combat is disabled (testing), never enter combat
 	if NPCConfig and NPCConfig.get("combat_disabled"):
@@ -759,6 +901,15 @@ func can_enter() -> bool:
 				combat_target = null
 				npc.set("combat_target", null)
 				npc.set("combat_target_id", -1)
+		var edge_claim: Variant = npc.get("defend_target")
+		if combat_target != null and edge_claim != null and is_instance_valid(edge_claim) and not _posted_target_inside_claim(combat_target):
+			combat_target = null
+			npc.set("combat_target", null)
+			npc.set("combat_target_id", -1)
+		if _herder_target_outside(combat_target):
+			combat_target = null
+			npc.set("combat_target", null)
+			npc.set("combat_target_id", -1)
 		return combat_target != null
 	
 	# Raid path: Followers in Hostile Mode (herder == player, or agro-combat-test with herder == leader) attack enemy in range

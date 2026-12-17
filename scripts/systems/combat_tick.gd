@@ -3,6 +3,7 @@ extends Node
 const CombatAllyCheck = preload("res://scripts/systems/combat_ally_check.gd")
 const FightOverScript = preload("res://scripts/systems/fight_over.gd")
 const FightFlight = preload("res://scripts/combat/fight_flight.gd")
+const RaidRules = preload("res://scripts/ai/raid_motive_picker.gd")
 
 # CombatTick - fixed timestep (20-30 Hz) for agro decay, threshold, combat enter/exit. Step 2.
 # Remove agro logic from npc_base _physics_process; feed via push_agro_event().
@@ -118,6 +119,56 @@ func _clear_combat_target_and_reeval(n: Node) -> void:
 		fsm.evaluation_timer = 0.0
 		fsm._evaluate_states()
 
+func _note_herder(n: Node) -> void:
+	var holding: int = int(n.get("herded_count") if n.get("herded_count") != null else 0)
+	if holding <= 0:
+		return
+	n.set_meta("herd_no_outside", true)
+	var held: Node2D = _resolve_combat_target_node(n)
+	if held and n.has_method("_village_body_in_own_claim") and bool(n.call("_village_body_in_own_claim", held)):
+		n.set_meta("herd_fight_man", held.get_instance_id())
+
+
+func _herder_stands_inside(n: Node) -> bool:
+	if not n.has_method("get_my_land_claim") or not (n is Node2D):
+		return false
+	var claim: Node = n.call("get_my_land_claim")
+	if claim == null or not is_instance_valid(claim) or not (claim is Node2D):
+		return false
+	var rad: float = float(claim.get("radius")) if claim.get("radius") != null else 400.0
+	return (claim as Node2D).global_position.distance_to((n as Node2D).global_position) <= rad
+
+
+func _herder_blocks_outside(n: Node, body: Node2D) -> bool:
+	if n == null or body == null or not is_instance_valid(body):
+		return false
+	var holding: int = int(n.get("herded_count") if n.get("herded_count") != null else 0)
+	var remembered: bool = holding > 0 or (n.has_meta("herd_no_outside") and bool(n.get_meta("herd_no_outside")))
+	if not remembered:
+		return false
+	if not n.has_method("_village_body_in_own_claim"):
+		return false
+	var inside: bool = bool(n.call("_village_body_in_own_claim", body))
+	return RaidRules.herder_drops_remembered(true, inside)
+
+
+func _drop_herder_target(n: Node) -> void:
+	n.set("combat_target_id", -1)
+	n.set("combat_target", null)
+	if "combat_target_id" in n:
+		n.combat_target_id = -1
+	if "combat_target" in n:
+		n.combat_target = null
+	var comp: Node = n.get_node_or_null("CombatComponent")
+	if comp and comp.has_method("clear_target"):
+		comp.clear_target()
+	var fsm: Node = n.get("fsm") as Node
+	if fsm and fsm.has_method("_get_state"):
+		var combat_st: Node = fsm._get_state("combat")
+		if combat_st:
+			combat_st.set("combat_target", null)
+
+
 func _target_is_routing(ct: Node) -> bool:
 	if ct == null or not is_instance_valid(ct):
 		return false
@@ -168,6 +219,15 @@ func _process_merged_agro_event(ev: Dictionary) -> void:
 				nearest = null
 			if nearest and n.has_method("is_fight_over_latched") and n.is_fight_over_latched():
 				nearest = null
+			var on_raid: bool = n.has_meta("raid_joined") and bool(n.get_meta("raid_joined"))
+			if nearest and not RaidRules.raid_may_seek_man(on_raid):
+				nearest = null
+			if nearest and _herder_blocks_outside(n, nearest):
+				nearest = null
+			if nearest and n.has_meta("raid_home_posted") and bool(n.get_meta("raid_home_posted")) and nearest is Node2D:
+				var posted_inside: bool = n.has_method("_village_body_in_own_claim") and bool(n.call("_village_body_in_own_claim", nearest))
+				if not RaidRules.posted_may_fight(true, posted_inside):
+					nearest = null
 			if nearest:
 				var tid: int = EntityRegistry.get_id(nearest) if EntityRegistry else -1
 				n.set("combat_target_id", tid)
@@ -225,10 +285,16 @@ func _on_tick() -> void:
 		if not is_instance_valid(n) or _body_is_out_of_fight(n):
 			continue
 		var agro: float = n.get("agro_meter") as float if n.get("agro_meter") != null else 0.0
+		_note_herder(n)
 		if agro <= 0.0:
 			if n.has_method("remove_meta"):
 				n.remove_meta(META_OUTRANGED_ACCUM)
 				n.remove_meta(META_AGRO_POSITIVE_SINCE)
+				if int(n.get("herded_count") if n.get("herded_count") != null else 0) <= 0 and _herder_stands_inside(n):
+					if n.has_meta("herd_no_outside"):
+						n.remove_meta("herd_no_outside")
+					if n.has_meta("herd_fight_man"):
+						n.remove_meta("herd_fight_man")
 			continue
 		# Safety: agro stuck positive too long
 		if n.has_meta(META_AGRO_POSITIVE_SINCE):
@@ -249,6 +315,9 @@ func _on_tick() -> void:
 			st_name = str(fsm.get_current_state_name())
 			in_combat_like = (st_name == "combat" or st_name == "flee_combat")
 		var ct: Node2D = _resolve_combat_target_node(n)
+		if ct and _herder_blocks_outside(n, ct):
+			_drop_herder_target(n)
+			ct = null
 		var per: float = _perception_range()
 		var far_d: float = _far_break_distance()
 		# Hard leash: target sprinted away — drop immediately
