@@ -36,8 +36,7 @@ const MOUTH_DRAW_Z_INDEX := 3
 const HAIR_FRONT_Z_INDEX := 3
 const HAT_DRAW_Z_INDEX := 5
 const MOUTH_PATH_FMT := "res://assets/characters/mouths_emotion/%s.png"
-## Head/body outline grey — mouth masks match (see emotion.md).
-const MOUTH_OUTLINE_GREY := 144.0 / 255.0
+const MouthTexturePrep = preload("res://scripts/characters/mouth_texture_prep.gd")
 const MOUTH_EMOTIONS: PackedStringArray = ["angry", "fear", "neutral", "sad", "happy"]
 ## Source oval is drawn big so it stays smooth when the pawn is zoomed.
 const EYE_DOT_TEX_PX := 64
@@ -951,7 +950,7 @@ func _build_mouth_layer() -> void:
 	_mouth_sprite = Sprite2D.new()
 	_mouth_sprite.name = "Mouth"
 	_mouth_sprite.texture = tex
-	_mouth_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_mouth_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_mouth_sprite.centered = true
 	_mouth_sprite.z_as_relative = true
 	_mouth_sprite.z_index = MOUTH_DRAW_Z_INDEX
@@ -970,27 +969,9 @@ func _load_mouth_texture(emotion: String) -> Texture2D:
 		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 		if img != null:
 			img.convert(Image.FORMAT_RGBA8)
-			_harden_mouth_image(img)
+			MouthTexturePrep.prepare_image(img)
 			return ImageTexture.create_from_image(img)
 	return _load_texture(path)
-
-
-## Crush soft brush alpha into solid 1px-outline ink (pixel art read).
-func _harden_mouth_image(img: Image) -> void:
-	if img == null or img.is_empty():
-		return
-	var g := MOUTH_OUTLINE_GREY
-	for y in img.get_height():
-		for x in img.get_width():
-			var c: Color = img.get_pixel(x, y)
-			if c.a < 0.12:
-				img.set_pixel(x, y, Color(0, 0, 0, 0))
-				continue
-			var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-			if lum > 0.82 and c.a < 0.55:
-				img.set_pixel(x, y, Color(0, 0, 0, 0))
-				continue
-			img.set_pixel(x, y, Color(g, g, g, 1.0))
 
 
 func _apply_mouth_attachment() -> void:
