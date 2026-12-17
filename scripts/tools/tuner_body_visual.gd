@@ -954,7 +954,7 @@ func _build_mouth_layer() -> void:
 	_mouth_sprite.centered = true
 	_mouth_sprite.z_as_relative = true
 	_mouth_sprite.z_index = MOUTH_DRAW_Z_INDEX
-	_mouth_sprite.modulate = _preview_skin
+	_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(_preview_skin)
 	_head_pivot.add_child(_mouth_sprite)
 	_cache_mouth_hit_box()
 	_apply_mouth_attachment()
@@ -985,7 +985,7 @@ func _apply_mouth_attachment() -> void:
 	_mouth_sprite.flip_h = _facing_left()
 	_mouth_sprite.scale = Vector2.ONE * mouth_scale_mul()
 	_mouth_sprite.visible = _layer_layout.mouth_visible
-	_mouth_sprite.modulate = _preview_skin
+	_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(_preview_skin)
 
 
 func set_mouth_visible(on: bool) -> void:
@@ -1569,7 +1569,7 @@ func apply_preview_skin(skin: Color) -> void:
 	if _brow_sprite:
 		_brow_sprite.modulate = skin
 	if _mouth_sprite:
-		_mouth_sprite.modulate = skin
+		_mouth_sprite.modulate = MouthTexturePrep.tint_for_skin(skin)
 
 
 ## Headless composites: open eyes, white sclera, pupils at layout color.

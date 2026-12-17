@@ -4,6 +4,15 @@ class_name MouthTexturePrep
 ## Vector-like mouths: supersampled ink + wide distance AA, then downscale (smooth, not jagged).
 
 const OUTLINE_GREY := 144.0 / 255.0
+
+
+static func tint_for_skin(skin: Color) -> Color:
+	return Color(
+		clampf(skin.r * 0.38, 0.06, 0.62),
+		clampf(skin.g * 0.34, 0.05, 0.56),
+		clampf(skin.b * 0.30, 0.05, 0.50),
+		1.0
+	)
 const SUPER := 2
 const AA_RADIUS_HI := 3.4
 const SEARCH_HI := 6
