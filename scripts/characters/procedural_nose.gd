@@ -86,6 +86,59 @@ static func liked_sheet_crop_rect_for_index(idx: int) -> Rect2i:
 	return Rect2i(x0, y0, x1 - x0, y1 - y0)
 
 
+static func liked_sheet_ink_rect_for_index(idx: int, pad: int = 10) -> Rect2i:
+	## Every dark mark in this board slot (small bleed so tips are not clipped at cell edge).
+	_ensure_liked_sheet()
+	var cell := liked_sheet_crop_rect_for_index(idx)
+	const BLEED := 18
+	var y0 := maxi(0, cell.position.y - BLEED)
+	var y1 := mini(_liked_sheet.get_height(), cell.position.y + cell.size.y + BLEED)
+	var scan := Rect2i(cell.position.x, y0, cell.size.x, y1 - y0)
+	return _ink_rect_in_region(_liked_sheet, scan, _is_liked_board_stroke, pad)
+
+
+static func family_mask_ink_rect(idx: int, pad: int = 6) -> Rect2i:
+	var path := ProjectSettings.globalize_path("%sfamily_%d.png" % [FAMILY_DIR, idx])
+	var img := Image.load_from_file(path)
+	if img == null or img.is_empty():
+		return Rect2i(0, 0, 1, 1)
+	img = img.duplicate()
+	img.convert(Image.FORMAT_RGBA8)
+	return _ink_rect_in_region(img, Rect2i(0, 0, img.get_width(), img.get_height()), _is_family_ink, pad)
+
+
+static func _ink_rect_in_region(img: Image, region: Rect2i, is_ink: Callable, pad: int) -> Rect2i:
+	var min_x := region.position.x + region.size.x
+	var max_x := region.position.x - 1
+	var min_y := region.position.y + region.size.y
+	var max_y := region.position.y - 1
+	var x_end := mini(region.position.x + region.size.x, img.get_width())
+	var y_end := mini(region.position.y + region.size.y, img.get_height())
+	for y in range(maxi(0, region.position.y), y_end):
+		for x in range(maxi(0, region.position.x), x_end):
+			if not is_ink.call(img.get_pixel(x, y)):
+				continue
+			min_x = mini(min_x, x)
+			max_x = maxi(max_x, x)
+			min_y = mini(min_y, y)
+			max_y = maxi(max_y, y)
+	if max_x < min_x:
+		return region
+	min_x = maxi(0, min_x - pad)
+	min_y = maxi(0, min_y - pad)
+	max_x = mini(img.get_width() - 1, max_x + pad)
+	max_y = mini(img.get_height() - 1, max_y + pad)
+	return Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
+
+
+static func _is_liked_board_stroke(c: Color) -> bool:
+	## Black pencil on white board — any dark mark counts.
+	if c.a < 0.12:
+		return false
+	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+	return lum < 0.72
+
+
 static func _ensure_liked_sheet() -> void:
 	if _liked_sheet != null and not _liked_sheet.is_empty():
 		return
@@ -183,10 +236,11 @@ static func _extract_family_ink(src: Image) -> Image:
 
 
 static func _is_family_ink(c: Color) -> bool:
+	## Every visible mark on family PNGs (gray brush on black, including dark antialias).
 	if c.a < 0.08:
 		return false
 	var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-	return lum > 0.10 and lum < 0.92
+	return lum >= 0.035
 
 
 static func _build_from_reference(spec: Dictionary) -> Dictionary:
